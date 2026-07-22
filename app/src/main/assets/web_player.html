@@ -1,0 +1,702 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CastFlow Web Player - Transmissão Ao Vivo</title>
+    <style>
+        :root {
+            --primary: #0052FF;
+            --primary-hover: #0041CC;
+            --bg-dark: #0F172A;
+            --bg-card: #1E293B;
+            --text-main: #F8FAFC;
+            --text-muted: #94A3B8;
+            --live-red: #EF4444;
+            --border-color: #334155;
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+        }
+
+        body {
+            background-color: var(--bg-dark);
+            color: var(--text-main);
+            display: flex;
+            flex-direction: column;
+            min-height: 100vh;
+            padding: 20px;
+        }
+
+        header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding-bottom: 20px;
+            border-bottom: 1px solid var(--border-color);
+            margin-bottom: 24px;
+        }
+
+        .logo-container {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .logo-icon {
+            background-color: var(--primary);
+            color: white;
+            width: 40px;
+            height: 40px;
+            border-radius: 12px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-weight: bold;
+            font-size: 20px;
+            box-shadow: 0 4px 14px rgba(0, 82, 255, 0.4);
+        }
+
+        .logo-text h1 {
+            font-size: 20px;
+            font-weight: 800;
+            background: linear-gradient(135deg, #FFF, #94A3B8);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+
+        .logo-text p {
+            font-size: 11px;
+            color: var(--text-muted);
+        }
+
+        .badge-web {
+            background-color: rgba(0, 82, 255, 0.15);
+            color: var(--primary);
+            border: 1px solid rgba(0, 82, 255, 0.3);
+            font-size: 12px;
+            padding: 4px 10px;
+            border-radius: 20px;
+            font-weight: bold;
+        }
+
+        .main-container {
+            display: grid;
+            grid-template-columns: 1.5f 1fr;
+            gap: 24px;
+            flex-grow: 1;
+        }
+
+        @media (max-width: 768px) {
+            .main-container {
+                grid-template-columns: 1fr;
+            }
+        }
+
+        /* Live Room Card */
+        .live-card {
+            background-color: var(--bg-card);
+            border-radius: 20px;
+            padding: 24px;
+            border: 1px solid var(--border-color);
+            display: flex;
+            flex-direction: column;
+            gap: 20px;
+            box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.3);
+        }
+
+        .room-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-start;
+        }
+
+        .live-indicator {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            background-color: rgba(239, 68, 68, 0.15);
+            color: var(--live-red);
+            border: 1px solid rgba(239, 68, 68, 0.3);
+            padding: 4px 10px;
+            border-radius: 20px;
+            font-size: 11px;
+            font-weight: bold;
+            animation: pulse 2s infinite;
+        }
+
+        @keyframes pulse {
+            0% { opacity: 1; }
+            50% { opacity: 0.6; }
+            100% { opacity: 1; }
+        }
+
+        .viewers-count {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            color: var(--text-muted);
+            font-size: 13px;
+        }
+
+        .room-title {
+            font-size: 22px;
+            font-weight: 700;
+            line-height: 1.4;
+            color: var(--text-main);
+        }
+
+        .room-host {
+            font-size: 14px;
+            color: var(--primary);
+            font-weight: 500;
+        }
+
+        /* Speakers Section */
+        .speakers-section {
+            background-color: rgba(15, 23, 42, 0.5);
+            border-radius: 16px;
+            padding: 16px;
+            border: 1px solid rgba(255, 255, 255, 0.05);
+        }
+
+        .speakers-title {
+            font-size: 12px;
+            font-weight: bold;
+            color: var(--text-muted);
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+            margin-bottom: 12px;
+        }
+
+        .speakers-grid {
+            display: flex;
+            gap: 20px;
+            flex-wrap: wrap;
+        }
+
+        .speaker-item {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            width: 70px;
+            text-align: center;
+            gap: 6px;
+        }
+
+        .speaker-avatar-container {
+            position: relative;
+        }
+
+        .speaker-avatar {
+            width: 56px;
+            height: 56px;
+            border-radius: 50%;
+            object-fit: cover;
+            border: 2px solid var(--primary);
+            box-shadow: 0 0 10px rgba(0, 82, 255, 0.3);
+        }
+
+        .speaker-avatar.active-talker {
+            border-color: var(--primary);
+            animation: speaker-pulse 1.5s infinite ease-in-out;
+        }
+
+        @keyframes speaker-pulse {
+            0% { transform: scale(1); box-shadow: 0 0 0 0 rgba(0, 82, 255, 0.7); }
+            70% { transform: scale(1.03); box-shadow: 0 0 0 10px rgba(0, 82, 255, 0); }
+            100% { transform: scale(1); box-shadow: 0 0 0 0 rgba(0, 82, 255, 0); }
+        }
+
+        .speaker-badge {
+            position: absolute;
+            bottom: -2px;
+            right: -2px;
+            background-color: var(--primary);
+            color: white;
+            font-size: 8px;
+            font-weight: bold;
+            padding: 2px 5px;
+            border-radius: 10px;
+        }
+
+        .speaker-name {
+            font-size: 11px;
+            font-weight: 600;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            width: 100%;
+        }
+
+        /* Player Controls */
+        .audio-player-box {
+            background: linear-gradient(180deg, rgba(30, 41, 59, 0.8) 0%, rgba(15, 23, 42, 0.9) 100%);
+            border: 1px solid var(--border-color);
+            border-radius: 16px;
+            padding: 20px;
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+        }
+
+        .player-info {
+            font-size: 13px;
+            color: var(--text-muted);
+            text-align: center;
+            font-weight: 500;
+        }
+
+        .player-controls {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 20px;
+        }
+
+        .btn-circle {
+            background-color: var(--border-color);
+            color: var(--text-main);
+            border: none;
+            width: 44px;
+            height: 44px;
+            border-radius: 50%;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 18px;
+            transition: all 0.2s ease;
+        }
+
+        .btn-circle:hover {
+            background-color: rgba(255, 255, 255, 0.15);
+            transform: scale(1.05);
+        }
+
+        .btn-play {
+            background-color: var(--primary);
+            color: white;
+            width: 56px;
+            height: 56px;
+            font-size: 24px;
+            box-shadow: 0 4px 14px rgba(0, 82, 255, 0.4);
+        }
+
+        .btn-play:hover {
+            background-color: var(--primary-hover);
+            box-shadow: 0 6px 20px rgba(0, 82, 255, 0.6);
+        }
+
+        .progress-bar-container {
+            width: 100%;
+            height: 6px;
+            background-color: var(--border-color);
+            border-radius: 3px;
+            cursor: pointer;
+            position: relative;
+        }
+
+        .progress-bar-fill {
+            height: 100%;
+            background-color: var(--primary);
+            border-radius: 3px;
+            width: 35%; /* Updated dynamically */
+            position: relative;
+        }
+
+        .progress-thumb {
+            width: 12px;
+            height: 12px;
+            background-color: white;
+            border-radius: 50%;
+            position: absolute;
+            right: -6px;
+            top: -3px;
+            box-shadow: 0 2px 6px rgba(0,0,0,0.4);
+        }
+
+        .player-time {
+            display: flex;
+            justify-content: space-between;
+            font-size: 11px;
+            color: var(--text-muted);
+        }
+
+        /* Chat Side */
+        .chat-card {
+            background-color: var(--bg-card);
+            border-radius: 20px;
+            padding: 20px;
+            border: 1px solid var(--border-color);
+            display: flex;
+            flex-direction: column;
+            gap: 16px;
+            max-height: 500px;
+        }
+
+        .chat-header {
+            font-size: 14px;
+            font-weight: 800;
+            color: var(--text-muted);
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .live-dot {
+            width: 8px;
+            height: 8px;
+            background-color: var(--live-red);
+            border-radius: 50%;
+            display: inline-block;
+        }
+
+        .chat-messages {
+            flex-grow: 1;
+            overflow-y: auto;
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+            padding-right: 6px;
+            height: 320px;
+        }
+
+        .chat-msg {
+            font-size: 13px;
+            line-height: 1.4;
+        }
+
+        .chat-msg-system {
+            color: var(--primary);
+            font-weight: bold;
+            font-size: 12px;
+            background-color: rgba(0, 82, 255, 0.08);
+            padding: 6px 12px;
+            border-radius: 8px;
+            border-left: 3px solid var(--primary);
+        }
+
+        .chat-msg-sender {
+            font-weight: 700;
+            color: var(--text-main);
+        }
+
+        .chat-msg-text {
+            color: var(--text-muted);
+        }
+
+        .chat-input-row {
+            display: flex;
+            gap: 10px;
+        }
+
+        .chat-input {
+            flex-grow: 1;
+            background-color: var(--bg-dark);
+            border: 1px solid var(--border-color);
+            border-radius: 12px;
+            padding: 10px 14px;
+            color: white;
+            font-size: 13px;
+            outline: none;
+            transition: border-color 0.2s;
+        }
+
+        .chat-input:focus {
+            border-color: var(--primary);
+        }
+
+        .btn-send {
+            background-color: var(--primary);
+            color: white;
+            border: none;
+            border-radius: 12px;
+            padding: 0 16px;
+            cursor: pointer;
+            font-weight: bold;
+            font-size: 13px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            transition: background-color 0.2s;
+        }
+
+        .btn-send:hover {
+            background-color: var(--primary-hover);
+        }
+
+        .badge-invite {
+            background-color: rgba(255, 255, 255, 0.05);
+            border: 1px dashed var(--border-color);
+            padding: 14px;
+            border-radius: 12px;
+            text-align: center;
+            font-size: 12px;
+            color: var(--text-muted);
+            line-height: 1.5;
+        }
+
+        .btn-download-app {
+            background: linear-gradient(135deg, var(--primary) 0%, #3B82F6 100%);
+            color: white;
+            text-decoration: none;
+            padding: 12px;
+            border-radius: 12px;
+            font-weight: bold;
+            font-size: 14px;
+            text-align: center;
+            display: block;
+            margin-top: 10px;
+            transition: all 0.2s;
+            box-shadow: 0 4px 12px rgba(0, 82, 255, 0.25);
+        }
+
+        .btn-download-app:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 6px 18px rgba(0, 82, 255, 0.4);
+        }
+    </style>
+</head>
+<body>
+
+    <header>
+        <div class="logo-container">
+            <div class="logo-icon">CF</div>
+            <div class="logo-text">
+                <h1>CastFlow</h1>
+                <p>O Futuro do Áudio Colaborativo</p>
+            </div>
+        </div>
+        <span class="badge-web">Versão Web Player</span>
+    </header>
+
+    <div class="main-container">
+        <!-- Live Debate Box -->
+        <div class="live-card">
+            <div class="room-header">
+                <div class="live-indicator">
+                    <span style="display:inline-block; width:6px; height:6px; background-color:white; border-radius:50%"></span>
+                    TRANSMISSÃO AO VIVO
+                </div>
+                <div class="viewers-count">
+                    <svg width="16" height="16" fill="currentColor" viewBox="0 0 16 16" style="margin-right: 4px;">
+                        <path d="M15 14s1 0 1-1-1-4-5-4-5 3-5 4 1 1 1 1zm-7.978-1L7 12.996c.001-.264.167-1.03.76-1.72C8.312 10.629 9.282 10 11 10c1.717 0 2.687.63 3.24 1.276.593.69.758 1.457.76 1.72l-.008.002-.014.002zM11 7a2 2 0 1 0 0-4 2 2 0 0 0 0 4m3-2a3 3 0 1 1-6 0 3 3 0 0 1 6 0M6.936 9.28a6 6 0 0 0-1.23-.247A7 7 0 0 0 5 9c-4 0-5 3-5 4q0 1 2 1h4.216A2.24 2.24 0 0 1 6 13c0-1.01.377-2.042 1.09-2.904.243-.294.526-.569.846-.816M5 7a2 2 0 1 0 0-4 2 2 0 0 0 0 4m3-2a3 3 0 1 1-6 0 3 3 0 0 1 6 0"/>
+                    </svg>
+                    <span id="viewer-count-text">145 ouvintes</span>
+                </div>
+            </div>
+
+            <div>
+                <h2 class="room-title">A Revolução do Micro-Podcast e IA na Educação Moderna</h2>
+                <p class="room-host">Hospedado por: Estúdio CastFlow Oficial</p>
+            </div>
+
+            <!-- Speakers -->
+            <div class="speakers-section">
+                <div class="speakers-title">Palco Principal</div>
+                <div class="speakers-grid">
+                    <div class="speaker-item">
+                        <div class="speaker-avatar-container">
+                            <img src="https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?auto=format&fit=crop&w=150&q=80" alt="Host" class="speaker-avatar active-talker">
+                            <span class="speaker-badge">HOST</span>
+                        </div>
+                        <div class="speaker-name">CastFlow</div>
+                    </div>
+                    <div class="speaker-item">
+                        <div class="speaker-avatar-container">
+                            <img src="https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=150&q=80" alt="Convidado 1" class="speaker-avatar">
+                            <span class="speaker-badge" style="background-color: #EF4444;">CONV</span>
+                        </div>
+                        <div class="speaker-name">Ana Beatriz</div>
+                    </div>
+                    <div class="speaker-item" id="user-speaker-item" style="display: none;">
+                        <div class="speaker-avatar-container">
+                            <img src="https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?auto=format&fit=crop&w=150&q=80" alt="Você" class="speaker-avatar active-talker">
+                            <span class="speaker-badge" style="background-color: #10B981;">VOCÊ</span>
+                        </div>
+                        <div class="speaker-name">Você</div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Real streaming audio player -->
+            <div class="audio-player-box">
+                <div class="player-info" id="audio-status">Transmissão em tempo real conectada</div>
+                
+                <div class="progress-bar-container" id="progress-container">
+                    <div class="progress-bar-fill" id="progress-fill" style="width: 0%;">
+                        <div class="progress-thumb"></div>
+                    </div>
+                </div>
+                <div class="player-time">
+                    <span id="time-current">0:00</span>
+                    <span id="time-duration">Transmissão</span>
+                </div>
+
+                <div class="player-controls">
+                    <button class="btn-circle" id="btn-backward">↺</button>
+                    <button class="btn-circle btn-play" id="btn-play">▶</button>
+                    <button class="btn-circle" id="btn-forward">↻</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Chat Side -->
+        <div class="chat-card">
+            <div class="chat-header">
+                Chat em Tempo Real
+                <span class="live-dot"></span>
+            </div>
+
+            <div class="chat-messages" id="chat-messages-container">
+                <div class="chat-msg chat-msg-system">
+                    [SISTEMA] Você entrou no CastFlow Web Player diretamente pelo navegador! Aproveite o debate ao vivo.
+                </div>
+                <div class="chat-msg">
+                    <span class="chat-msg-sender">Carlos G.: </span>
+                    <span class="chat-msg-text">Excelente debate sobre IA. De fato, os micro-podcasts facilitam muito o aprendizado móvel!</span>
+                </div>
+                <div class="chat-msg">
+                    <span class="chat-msg-sender">Mariana L.: </span>
+                    <span class="chat-msg-text">Estou ouvindo diretamente do meu notebook sem precisar instalar nada, maravilhosa essa versão web!</span>
+                </div>
+                <div class="chat-msg">
+                    <span class="chat-msg-sender">Juliana_Dev: </span>
+                    <span class="chat-msg-text">Como posso pedir a palavra para participar do debate?</span>
+                </div>
+            </div>
+
+            <div class="chat-input-row">
+                <input type="text" class="chat-input" id="chat-input" placeholder="Digite uma mensagem para o chat...">
+                <button class="btn-send" id="btn-send">Enviar</button>
+            </div>
+
+            <div class="badge-invite">
+                📱 Deseja uma experiência completa? Tenha acesso a downloads offline, inteligência artificial integrada, alertas rápidos e gamificação!
+                <a href="#" class="btn-download-app" onclick="alert('Baixando aplicativo CastFlow para Android (APK)...')">Instalar App CastFlow</a>
+            </div>
+        </div>
+    </div>
+
+    <!-- Hidden audio element for real playing streaming media -->
+    <audio id="audio-stream" src="https://www.soundhelix.com/examples/mp3/SoundHelix-Song-1.mp3"></audio>
+
+    <script>
+        const audio = document.getElementById('audio-stream');
+        const btnPlay = document.getElementById('btn-play');
+        const btnForward = document.getElementById('btn-forward');
+        const btnBackward = document.getElementById('btn-backward');
+        const progressFill = document.getElementById('progress-fill');
+        const progressContainer = document.getElementById('progress-container');
+        const timeCurrent = document.getElementById('time-current');
+        const timeDuration = document.getElementById('time-duration');
+        const audioStatus = document.getElementById('audio-status');
+        const btnSend = document.getElementById('btn-send');
+        const chatInput = document.getElementById('chat-input');
+        const chatMessages = document.getElementById('chat-messages-container');
+        const viewerCountText = document.getElementById('viewer-count-text');
+
+        let isPlaying = false;
+
+        // Auto increment viewers count slightly to make it feel real
+        setInterval(() => {
+            let num = parseInt(viewerCountText.textContent);
+            num += Math.floor(Math.random() * 5) - 2;
+            viewerCountText.textContent = `${num} ouvintes`;
+        }, 5000);
+
+        // Play/Pause Action
+        btnPlay.addEventListener('click', () => {
+            if (isPlaying) {
+                audio.pause();
+                btnPlay.textContent = '▶';
+                audioStatus.textContent = 'Transmissão pausada';
+            } else {
+                audio.play().then(() => {
+                    btnPlay.textContent = '⏸';
+                    audioStatus.textContent = 'Ouvindo transmissão ao vivo...';
+                }).catch(e => {
+                    console.log("Audio play failed: ", e);
+                    audioStatus.textContent = 'Erro ao carregar áudio. Tentando novamente...';
+                });
+            }
+            isPlaying = !isPlaying;
+        });
+
+        // Fast Forward 10s
+        btnForward.addEventListener('click', () => {
+            audio.currentTime = Math.min(audio.duration || 0, audio.currentTime + 10);
+        });
+
+        // Rewind 10s
+        btnBackward.addEventListener('click', () => {
+            audio.currentTime = Math.max(0, audio.currentTime - 10);
+        });
+
+        // Audio progress updates
+        audio.addEventListener('timeupdate', () => {
+            if (audio.duration) {
+                const percentage = (audio.currentTime / audio.duration) * 100;
+                progressFill.style.width = percentage + '%';
+                timeCurrent.textContent = formatTime(audio.currentTime);
+                timeDuration.textContent = formatTime(audio.duration);
+            }
+        });
+
+        // Click to seek
+        progressContainer.addEventListener('click', (e) => {
+            const rect = progressContainer.getBoundingClientRect();
+            const pos = (e.clientX - rect.left) / rect.width;
+            audio.currentTime = pos * (audio.duration || 0);
+        });
+
+        function formatTime(seconds) {
+            const min = Math.floor(seconds / 60);
+            const sec = Math.floor(seconds % 60);
+            return `${min}:${sec < 10 ? '0' : ''}${sec}`;
+        }
+
+        // Send chat message
+        function sendMsg() {
+            const text = chatInput.value.trim();
+            if (text === '') return;
+
+            const msgDiv = document.createElement('div');
+            msgDiv.className = 'chat-msg';
+            msgDiv.innerHTML = `<span class="chat-msg-sender">Visitante (Web): </span><span class="chat-msg-text">${text}</span>`;
+            chatMessages.appendChild(msgDiv);
+            chatInput.value = '';
+            chatMessages.scrollTop = chatMessages.scrollHeight;
+
+            // Generate a realistic system or peer reply shortly
+            setTimeout(() => {
+                const replyDiv = document.createElement('div');
+                replyDiv.className = 'chat-msg';
+                const names = ["Ana Beatriz", "Carlos G.", "Juliana_Dev", "Estúdio CastFlow Oficial"];
+                const replies = [
+                    "Bem-vindo à nossa sala web!",
+                    "Incrível ver as pessoas entrando pelo link de compartilhamento!",
+                    "Com certeza, essa facilidade de ouvir direto pelo browser ajuda demais a viralizar nas redes.",
+                    "Obrigado por participar! Sinta-se à vontade para enviar perguntas por aqui."
+                ];
+                const randomIndex = Math.floor(Math.random() * names.length);
+                replyDiv.innerHTML = `<span class="chat-msg-sender">${names[randomIndex]}: </span><span class="chat-msg-text">${replies[randomIndex]}</span>`;
+                chatMessages.appendChild(replyDiv);
+                chatMessages.scrollTop = chatMessages.scrollHeight;
+            }, 1500);
+        }
+
+        btnSend.addEventListener('click', sendMsg);
+        chatInput.addEventListener('keypress', (e) => {
+            if (e.key === 'Enter') sendMsg();
+        });
+    </script>
+</body>
+</html>

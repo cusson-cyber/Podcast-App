@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="utf-8"?>
+<RelativeLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widget_container"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@android:color/transparent"
+    android:padding="4dp">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="@drawable/widget_background"
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
+        android:padding="8dp">
+
+        <!-- App/Podcast Icon logo -->
+        <ImageView
+            android:id="@+id/widget_cover"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:src="@drawable/img_app_icon"
+            android:contentDescription="CastFlow"
+            android:scaleType="centerCrop" />
+
+        <!-- Title of current podcast (very compact) -->
+        <TextView
+            android:id="@+id/widget_title"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="Nenhum ativo"
+            android:textColor="#FFFFFF"
+            android:textSize="12sp"
+            android:textStyle="bold"
+            android:paddingStart="8dp"
+            android:paddingEnd="4dp"
+            android:maxLines="1"
+            android:ellipsize="end" />
+
+        <!-- Play / Pause Button -->
+        <ImageButton
+            android:id="@+id/widget_btn_play_pause"
+            android:layout_width="36dp"
+            android:layout_height="36dp"
+            android:background="?android:attr/selectableItemBackgroundBorderless"
+            android:src="@android:drawable/ic_media_play"
+            android:contentDescription="Reproduzir / Pausar"
+            android:tint="#FF5A5F"
+            android:scaleType="fitCenter" />
+    </LinearLayout>
+</RelativeLayout>
