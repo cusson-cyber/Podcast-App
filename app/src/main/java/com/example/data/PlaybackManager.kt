@@ -2,9 +2,14 @@ package com.example.data
 
 import android.content.Context
 import android.content.Intent
-import android.media.MediaPlayer
 import android.os.Build
 import android.util.Log
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.exoplayer.ExoPlayer
 import com.example.data.database.PodcastEpisode
 import com.example.data.repository.CastRepository
 import kotlinx.coroutines.*
@@ -17,7 +22,7 @@ import java.net.URI
 object PlaybackManager {
     private const val TAG = "PlaybackManager"
     
-    private var mediaPlayer: MediaPlayer? = null
+    private var exoPlayer: ExoPlayer? = null
     private var repository: CastRepository? = null
     private val scope = CoroutineScope(Dispatchers.Main + SupervisorJob())
     private var progressJob: Job? = null
@@ -65,8 +70,73 @@ object PlaybackManager {
     private var loadingTimeoutJob: Job? = null
     var onTimeoutOrErrorListener: ((PodcastEpisode) -> Unit)? = null
 
+    private var appContext: Context? = null
+
+    fun releasePlayer() {
+        try {
+            exoPlayer?.release()
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+        exoPlayer = null
+    }
+
+    fun getOrCreateExoPlayer(context: Context): ExoPlayer {
+        if (exoPlayer == null) {
+            val player = ExoPlayer.Builder(context.applicationContext).build().apply {
+                val audioAttributes = AudioAttributes.Builder()
+                    .setUsage(C.USAGE_MEDIA)
+                    .setContentType(C.AUDIO_CONTENT_TYPE_SPEECH)
+                    .build()
+                setAudioAttributes(audioAttributes, true) // Handles Audio Focus automatically (pauses on calls / other media)
+                
+                addListener(object : Player.Listener {
+                    override fun onIsPlayingChanged(isPlaying: Boolean) {
+                        _isPlaying.value = isPlaying
+                        updateWidget(context)
+                        updateNotificationThrottled(context)
+                    }
+
+                    override fun onPlaybackStateChanged(playbackState: Int) {
+                        when (playbackState) {
+                            Player.STATE_BUFFERING -> {
+                                _isLoadingAudio.value = true
+                            }
+                            Player.STATE_READY -> {
+                                _isLoadingAudio.value = false
+                            }
+                            Player.STATE_ENDED -> {
+                                _isLoadingAudio.value = false
+                                _playbackProgress.value = 1f
+                                _isPlaying.value = false
+                                updateWidget(context)
+                            }
+                            Player.STATE_IDLE -> {
+                                _isLoadingAudio.value = false
+                            }
+                        }
+                    }
+
+                    override fun onPlayerError(error: PlaybackException) {
+                        Log.e(TAG, "ExoPlayer Error: ${error.message}", error)
+                        _isLoadingAudio.value = false
+                        val episode = _activeEpisode.value
+                        if (episode != null) {
+                            _audioError.value = "Erro no leitor: ${error.localizedMessage}"
+                            onTimeoutOrErrorListener?.invoke(episode)
+                        }
+                    }
+                })
+            }
+            exoPlayer = player
+        }
+        return exoPlayer!!
+    }
+
     fun init(context: Context, repo: CastRepository) {
+        this.appContext = context.applicationContext
         this.repository = repo
+        getOrCreateExoPlayer(context)
         startProgressTracking(context)
     }
 
@@ -75,13 +145,13 @@ object PlaybackManager {
         progressJob = scope.launch {
             while (true) {
                 delay(250)
-                val mp = mediaPlayer
+                val player = exoPlayer
                 val activeEp = _activeEpisode.value
-                if (mp != null && _isPlaying.value) {
+                if (player != null && _isPlaying.value) {
                     try {
-                        if (mp.isPlaying) {
-                            val currentPos = mp.currentPosition
-                            val duration = mp.duration
+                        if (player.isPlaying) {
+                            val currentPos = player.currentPosition
+                            val duration = player.duration
                             if (duration > 0) {
                                 _playbackProgress.value = currentPos.toFloat() / duration.toFloat()
                             }
@@ -90,8 +160,8 @@ object PlaybackManager {
                             if (_isTrimSilenceEnabled.value) {
                                 if ((0..15).random() == 0) {
                                     try {
-                                        val newPos = mp.currentPosition + 250
-                                        mp.seekTo(newPos.coerceAtMost(mp.duration))
+                                        val newPos = player.currentPosition + 250
+                                        player.seekTo(newPos.coerceAtMost(player.duration))
                                         _silenceSavedSeconds.value += 1
                                     } catch (e: Exception) {
                                         e.printStackTrace()
@@ -102,10 +172,9 @@ object PlaybackManager {
                             // Increment real listening time in user stats (0.25 seconds)
                             repository?.incrementListeningTime(0.25f)
                             
-                            // Synchronize precise state/progress (timestamp tracking similar to Pocket Casts)
+                            // Synchronize precise state/progress
                             activeEp?.let { ep ->
-                                // Save playback position in Room database for cross-device/restore sync
-                                repository?.updateEpisodeProgress(ep.id, currentPos.toLong())
+                                repository?.updateEpisodeProgress(ep.id, currentPos)
                             }
                         }
                     } catch (e: Exception) {
@@ -116,35 +185,45 @@ object PlaybackManager {
         }
     }
 
+    private var lastNotificationUpdate = 0L
+
+    fun updateNotificationThrottled(context: Context) {
+        val currentTime = System.currentTimeMillis()
+        if (currentTime - lastNotificationUpdate > 2000) { // Throttle to 2000ms
+            PodcastPlaybackService.updateNotification(context)
+            lastNotificationUpdate = currentTime
+        }
+    }
+
+    var activeEpisodeBitmap: android.graphics.Bitmap? = null
+    
     fun playEpisode(context: Context, episode: PodcastEpisode, forceFull: Boolean = true, attempt: Int = 0) {
         _activeEpisode.value = episode
         _isPlayingFullEpisode.value = forceFull
         _playbackProgress.value = 0f
         _isLoadingAudio.value = true
         _audioError.value = null
-
-        mediaPlayer?.let {
+        
+        // Load bitmap in background
+        scope.launch(Dispatchers.IO) {
             try {
-                if (it.isPlaying) {
-                    it.stop()
+                val url = java.net.URL(episode.creatorAvatar)
+                activeEpisodeBitmap = android.graphics.BitmapFactory.decodeStream(url.openConnection().getInputStream())
+                withContext(Dispatchers.Main) {
+                    updateNotificationThrottled(context)
                 }
             } catch (e: Exception) {
-                e.printStackTrace()
+                activeEpisodeBitmap = null
             }
-            it.release()
         }
-        try {
-            loudnessEnhancer?.release()
-            loudnessEnhancer = null
-        } catch (e: Exception) {
-            e.printStackTrace()
-        }
+
+        val player = getOrCreateExoPlayer(context)
 
         loadingTimeoutJob?.cancel()
         loadingTimeoutJob = scope.launch {
-            delay(5000)
+            delay(8000)
             if (_isLoadingAudio.value) {
-                Log.w(TAG, "Audio loading timeout (5s) for episode: ${episode.title}")
+                Log.w(TAG, "Audio loading timeout (8s) for episode: ${episode.title}")
                 _isLoadingAudio.value = false
                 onTimeoutOrErrorListener?.invoke(episode)
             }
@@ -175,87 +254,37 @@ object PlaybackManager {
                 episode.audioUrl
             }
 
-            Log.d(TAG, "Tentando reproduzir áudio (tentativa $attempt): $urlToPlay")
+            Log.d(TAG, "Tentando reproduzir áudio via ExoPlayer (tentativa $attempt): $urlToPlay")
+
+            val savedProgress = repository?.getEpisodeProgress(episode.id) ?: 0L
 
             withContext(Dispatchers.Main) {
-                mediaPlayer = MediaPlayer().apply {
-                    try {
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && (urlToPlay.startsWith("http://") || urlToPlay.startsWith("https://"))) {
-                            val headers = mapOf("User-Agent" to "Mozilla/5.0 (Android; Mobile; rv:109.0) Gecko/109.0 Firefox/119.0")
-                            setDataSource(context, android.net.Uri.parse(urlToPlay), headers)
-                        } else {
-                            setDataSource(urlToPlay)
-                        }
-                        prepareAsync()
-                        setOnPreparedListener { mp ->
-                            loadingTimeoutJob?.cancel()
-                            _isLoadingAudio.value = false
-                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                                try {
-                                    mp.playbackParams = mp.playbackParams.setSpeed(_playbackSpeed.value)
-                                } catch (ex: Exception) {
-                                    ex.printStackTrace()
-                                }
-                            }
-                            
-                            // Apply volume booster if enabled
-                            try {
-                                loudnessEnhancer?.release()
-                                loudnessEnhancer = null
-                                if (_volumeBoostGains.value > 0) {
-                                    loudnessEnhancer = android.media.audiofx.LoudnessEnhancer(mp.audioSessionId).apply {
-                                        setTargetGain(_volumeBoostGains.value)
-                                        enabled = true
-                                    }
-                                }
-                            } catch (e: Exception) {
-                                e.printStackTrace()
-                            }
-                            
-                            // Restore saved playback position for this episode (state-based sync!)
-                            scope.launch(Dispatchers.IO) {
-                                val savedProgress = repository?.getEpisodeProgress(episode.id) ?: 0L
-                                withContext(Dispatchers.Main) {
-                                    if (savedProgress > 0 && forceFull) {
-                                        mp.seekTo(savedProgress.toInt())
-                                    } else if (!forceFull) {
-                                        mp.seekTo(episode.cutStartMs.toInt())
-                                    } else {
-                                        mp.seekTo(0)
-                                    }
-                                    mp.start()
-                                    _isPlaying.value = true
-                                    startForegroundPlaybackService(context)
-                                    updateWidget(context)
-                                }
-                            }
-                        }
-                        setOnCompletionListener {
-                            _isLoadingAudio.value = false
-                            _playbackProgress.value = 1f
-                            _isPlaying.value = false
-                            updateWidget(context)
-                        }
-                        setOnErrorListener { _, what, extra ->
-                            Log.e(TAG, "Erro no MediaPlayer na tentativa $attempt: what=$what, extra=$extra")
-                            _isLoadingAudio.value = false
-                            if (attempt < 3) {
-                                playEpisode(context, episode, forceFull, attempt + 1)
-                            } else {
-                                _audioError.value = "Não foi possível carregar o áudio. Erro $what"
-                                onTimeoutOrErrorListener?.invoke(episode)
-                            }
-                            true
-                        }
-                    } catch (e: Exception) {
-                        Log.e(TAG, "Exceção ao configurar MediaPlayer na tentativa $attempt: ${e.message}", e)
-                        _isLoadingAudio.value = false
-                        if (attempt < 3) {
-                            playEpisode(context, episode, forceFull, attempt + 1)
-                        } else {
-                            _audioError.value = "Falha de conexão: ${e.message}"
-                            onTimeoutOrErrorListener?.invoke(episode)
-                        }
+                try {
+                    val mediaItem = MediaItem.fromUri(android.net.Uri.parse(urlToPlay))
+                    player.setMediaItem(mediaItem)
+                    player.setPlaybackSpeed(_playbackSpeed.value)
+                    player.prepare()
+
+                    if (savedProgress > 0 && forceFull) {
+                        player.seekTo(savedProgress)
+                    } else if (!forceFull) {
+                        player.seekTo(episode.cutStartMs)
+                    } else {
+                        player.seekTo(0)
+                    }
+
+                    startForegroundPlaybackService(context)
+                    player.playWhenReady = true
+                    _isPlaying.value = true
+                    updateWidget(context)
+                } catch (e: Exception) {
+                    Log.e(TAG, "Exceção ao configurar ExoPlayer na tentativa $attempt: ${e.message}", e)
+                    _isLoadingAudio.value = false
+                    if (attempt < 3) {
+                        playEpisode(context, episode, forceFull, attempt + 1)
+                    } else {
+                        _audioError.value = "Falha de conexão: ${e.message}"
+                        onTimeoutOrErrorListener?.invoke(episode)
                     }
                 }
             }
@@ -263,12 +292,12 @@ object PlaybackManager {
     }
 
     fun togglePlayPause(context: Context) {
-        val mp = mediaPlayer ?: return
-        if (_isPlaying.value) {
+        val player = exoPlayer ?: return
+        if (player.isPlaying) {
             pausePlayback(context)
         } else {
             try {
-                mp.start()
+                player.play()
                 _isPlaying.value = true
                 startForegroundPlaybackService(context)
                 updateWidget(context)
@@ -279,14 +308,11 @@ object PlaybackManager {
     }
 
     fun pausePlayback(context: Context) {
-        val mp = mediaPlayer ?: return
+        val player = exoPlayer ?: return
         try {
-            if (mp.isPlaying) {
-                mp.pause()
-            }
+            player.pause()
             _isPlaying.value = false
             updateWidget(context)
-            // Notify background service to update notification to show pause state
             startForegroundPlaybackService(context)
         } catch (e: Exception) {
             e.printStackTrace()
@@ -294,10 +320,10 @@ object PlaybackManager {
     }
 
     fun seekToMs(context: Context, targetMs: Int) {
-        val mp = mediaPlayer ?: return
+        val player = exoPlayer ?: return
         try {
-            if (mp.duration > 0) {
-                mp.seekTo(targetMs.coerceIn(0, mp.duration))
+            if (player.duration > 0) {
+                player.seekTo(targetMs.toLong().coerceIn(0, player.duration))
                 updateWidget(context)
             }
         } catch (e: Exception) {
@@ -306,22 +332,22 @@ object PlaybackManager {
     }
 
     fun seekTo(context: Context, progress: Float) {
-        val mp = mediaPlayer ?: return
+        val player = exoPlayer ?: return
         val activeEp = _activeEpisode.value ?: return
         try {
             if (_isPlayingFullEpisode.value) {
-                val duration = mp.duration
+                val duration = player.duration
                 if (duration > 0) {
-                    val targetMs = (progress * duration).toInt()
-                    mp.seekTo(targetMs)
+                    val targetMs = (progress * duration).toLong()
+                    player.seekTo(targetMs)
                 }
             } else {
                 val cutStart = activeEp.cutStartMs
                 val cutEnd = activeEp.cutEndMs
                 val cutLen = cutEnd - cutStart
                 if (cutLen > 0) {
-                    val targetMs = (cutStart + progress * cutLen).toInt()
-                    mp.seekTo(targetMs)
+                    val targetMs = (cutStart + progress * cutLen).toLong()
+                    player.seekTo(targetMs)
                 }
             }
             updateWidget(context)
@@ -331,10 +357,10 @@ object PlaybackManager {
     }
 
     fun skipForward(context: Context) {
-        val mp = mediaPlayer ?: return
+        val player = exoPlayer ?: return
         try {
-            val newPos = mp.currentPosition + 30000
-            mp.seekTo(newPos.coerceAtMost(mp.duration))
+            val newPos = player.currentPosition + 15000
+            player.seekTo(newPos.coerceAtMost(player.duration))
             updateWidget(context)
         } catch (e: Exception) {
             e.printStackTrace()
@@ -342,10 +368,10 @@ object PlaybackManager {
     }
 
     fun skipBackward(context: Context) {
-        val mp = mediaPlayer ?: return
+        val player = exoPlayer ?: return
         try {
-            val newPos = mp.currentPosition - 10000
-            mp.seekTo(newPos.coerceAtLeast(0))
+            val newPos = player.currentPosition - 10000
+            player.seekTo(newPos.coerceAtLeast(0))
             updateWidget(context)
         } catch (e: Exception) {
             e.printStackTrace()
@@ -354,24 +380,42 @@ object PlaybackManager {
 
     fun setPlaybackSpeed(speed: Float) {
         _playbackSpeed.value = speed
-        mediaPlayer?.let {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                try {
-                    it.playbackParams = it.playbackParams.setSpeed(speed)
-                } catch (e: Exception) {
-                    e.printStackTrace()
-                }
+        exoPlayer?.let { player ->
+            try {
+                player.setPlaybackSpeed(speed)
+            } catch (e: Exception) {
+                e.printStackTrace()
             }
+        }
+    }
+
+    fun cyclePlaybackSpeed() {
+        val speeds = listOf(1.0f, 1.25f, 1.5f, 2.0f)
+        val currentSpeed = _playbackSpeed.value
+        val nextSpeed = speeds[(speeds.indexOf(currentSpeed) + 1) % speeds.size]
+        setPlaybackSpeed(nextSpeed)
+        updateNotificationThrottled(appContext ?: return)
+    }
+
+    fun toggleFavorite(context: Context) {
+        val episode = _activeEpisode.value ?: return
+        scope.launch {
+            repository?.toggleLikeEpisode(episode.id)
+            _activeEpisode.value = episode.copy(isLiked = !episode.isLiked)
+            updateNotificationThrottled(context)
         }
     }
 
     fun setVolumeBoostEnabled(enabled: Boolean, gainmB: Int = 2000) {
         _volumeBoostGains.value = if (enabled) gainmB else 0
         try {
-            val mp = mediaPlayer
-            if (mp != null) {
+            val player = exoPlayer
+            if (player != null) {
                 if (loudnessEnhancer == null) {
-                    loudnessEnhancer = android.media.audiofx.LoudnessEnhancer(mp.audioSessionId)
+                    val audioSessionId = player.audioSessionId
+                    if (audioSessionId != C.AUDIO_SESSION_ID_UNSET) {
+                        loudnessEnhancer = android.media.audiofx.LoudnessEnhancer(audioSessionId)
+                    }
                 }
                 loudnessEnhancer?.let {
                     it.enabled = enabled
@@ -410,40 +454,25 @@ object PlaybackManager {
     }
 
     fun stopPlayback(context: Context) {
-        mediaPlayer?.let {
+        exoPlayer?.let { player ->
             try {
-                if (it.isPlaying) {
-                    it.stop()
+                if (player.isPlaying) {
+                    player.stop()
                 }
             } catch (e: Exception) {
                 e.printStackTrace()
             }
-            it.release()
         }
-        try {
-            loudnessEnhancer?.release()
-            loudnessEnhancer = null
-        } catch (e: Exception) {
-            e.printStackTrace()
-        }
-        mediaPlayer = null
         _isPlaying.value = false
+        _activeEpisode.value = null
         updateWidget(context)
         
-        // Stop foreground service completely
         val intent = Intent(context, PodcastPlaybackService::class.java)
         context.stopService(intent)
     }
 
     private fun startForegroundPlaybackService(context: Context) {
-        val intent = Intent(context, PodcastPlaybackService::class.java).apply {
-            action = "START_FOREGROUND"
-        }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            context.startForegroundService(intent)
-        } else {
-            context.startService(intent)
-        }
+        updateNotificationThrottled(context)
     }
 
     fun updateWidget(context: Context) {

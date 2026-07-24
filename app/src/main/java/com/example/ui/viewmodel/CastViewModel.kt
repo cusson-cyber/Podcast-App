@@ -12,8 +12,12 @@ import com.example.data.database.PodcastEpisode
 import com.example.data.database.UserStats
 import com.example.data.repository.CastRepository
 import com.example.data.PlaybackManager
+import com.example.ui.viewmodel.PodcastRecommendation
+import com.example.ui.viewmodel.FeedInput
+import com.example.ui.viewmodel.RecommendationEngine
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -136,6 +140,24 @@ class CastViewModel(application: Application) : AndroidViewModel(application) {
     val userStats = repository.userStats
     val creatorMetrics = repository.allCreatorMetrics
 
+    // New recommendation flow
+    private val _userFeedInput = MutableStateFlow<FeedInput>(FeedInput())
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val recommendations: StateFlow<List<PodcastRecommendation>> = combine(
+        allEpisodes,
+        _userFeedInput
+    ) { episodes, input ->
+        Pair(episodes, input)
+    }.flatMapLatest { (episodes, input) ->
+        flow {
+            emit(RecommendationEngine.getRecommendations(input, episodes))
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    fun updateFeedInput(newInput: FeedInput) {
+        _userFeedInput.value = newInput
+    }
+
     // RSS Feeds Curation States
     private val _curatedRssFeeds = MutableStateFlow<List<RssChannel>>(
         listOf(
@@ -243,6 +265,20 @@ class CastViewModel(application: Application) : AndroidViewModel(application) {
                 feedUrl = "https://www.ted.com/talks/rss",
                 imageUrl = "https://images.unsplash.com/photo-1475721027785-f74eccf877e2?auto=format&fit=crop&w=300&q=80",
                 category = "Educação & Ciência"
+            ),
+            RssChannel(
+                title = "Jovem Nerd - SciCast",
+                description = "Um podcast de divulgação científica sobre os mais variados temas, do básico ao avançado, com linguagem acessível.",
+                feedUrl = "https://jovemnerd.com.br/feed-scicast/",
+                imageUrl = "https://images.unsplash.com/photo-1532094349884-543bc11b234d?auto=format&fit=crop&w=300&q=80",
+                category = "Ciência"
+            ),
+            RssChannel(
+                title = "History Hit",
+                description = "Dan Snow explores the past with interviews, debates, and stories from historians around the world.",
+                feedUrl = "https://feed.podbean.com/historyhit/feed.xml",
+                imageUrl = "https://images.unsplash.com/photo-1461360370896-922624d12aa1?auto=format&fit=crop&w=300&q=80",
+                category = "História"
             ),
             RssChannel(
                 title = "The Daily (NYT)",
@@ -979,10 +1015,15 @@ class CastViewModel(application: Application) : AndroidViewModel(application) {
         // Filter by selected languages (if any selected)
         if (languages.isNotEmpty()) {
             baseList = baseList.filter { ep ->
-                languages.contains(ep.language) ||
-                (languages.contains("Português") && (ep.language.contains("pt", true) || ep.language.contains("Português", true))) ||
-                (languages.contains("Inglês") && (ep.language.contains("en", true) || ep.language.contains("Inglês", true))) ||
-                (languages.contains("Francês") && (ep.language.contains("fr", true) || ep.language.contains("Francês", true)))
+                languages.any { selectedLang ->
+                    when (selectedLang) {
+                        "Português" -> ep.language.contains("portuguê", ignoreCase = true) || ep.language.equals("pt", ignoreCase = true) || ep.language.contains("portuguese", ignoreCase = true)
+                        "Inglês" -> (ep.language.contains("inglê", ignoreCase = true) || ep.language.equals("en", ignoreCase = true) || ep.language.contains("english", ignoreCase = true)) && !ep.language.contains("espanho", ignoreCase = true) && !ep.language.equals("es", ignoreCase = true)
+                        "Francês" -> ep.language.contains("francê", ignoreCase = true) || ep.language.equals("fr", ignoreCase = true) || ep.language.contains("french", ignoreCase = true)
+                        "Espanhol" -> ep.language.contains("espanho", ignoreCase = true) || ep.language.equals("es", ignoreCase = true) || ep.language.contains("spanish", ignoreCase = true)
+                        else -> ep.language.contains(selectedLang, ignoreCase = true)
+                    }
+                }
             }
         }
 
@@ -1239,7 +1280,17 @@ class CastViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     // Actions
+    fun selectEpisode(episode: PodcastEpisode) {
+        _activeEpisode.value = episode
+        if (episode.topic == "RSS") {
+            _activeRssEpisode.value = episode
+        } else {
+            _activeRssEpisode.value = null
+        }
+    }
+
     fun playEpisode(episode: PodcastEpisode, forceFull: Boolean = true) {
+
         val previous = _activeEpisode.value
         if (previous != null && previous.id != episode.id) {
             addToWaitingList(previous)

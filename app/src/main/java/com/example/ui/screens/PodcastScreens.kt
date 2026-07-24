@@ -7,29 +7,13 @@ import androidx.compose.animation.*
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.unit.IntOffset
-import kotlin.math.roundToInt
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.pager.VerticalPager
-import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.*
-import androidx.compose.material.icons.outlined.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.zIndex
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.scale
@@ -45,6 +29,19 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.*
+import androidx.compose.foundation.shape.*
+import androidx.compose.foundation.pager.*
+import androidx.compose.ui.unit.IntOffset
+import kotlin.math.roundToInt
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.outlined.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import com.example.data.database.CreatorPerformance
@@ -57,6 +54,40 @@ import com.example.ui.theme.*
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.random.Random
+
+// --- HELPER COMPOSABLES ---
+
+@Composable
+fun CircularProgressKnob(
+    progress: Float,
+    onProgressChange: (Float) -> Unit,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit
+) {
+    Box(
+        modifier = modifier
+            .pointerInput(Unit) {
+                detectDragGestures { change, dragAmount ->
+                    // Basic drag-to-seek, map vertical drag to progress change
+                    val newProgress = (progress + dragAmount.y * 0.001f).coerceIn(0f, 1f)
+                    onProgressChange(newProgress)
+                    change.consume()
+                }
+            },
+        contentAlignment = Alignment.Center
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize().padding(4.dp)) {
+            drawArc(
+                color = CleanPrimary,
+                startAngle = 0f,
+                sweepAngle = 360f * progress,
+                useCenter = false,
+                style = androidx.compose.ui.graphics.drawscope.Stroke(width = 4.dp.toPx())
+            )
+        }
+        content()
+    }
+}
 
 // --- CENTRAL APP NAVIGATION & LAYOUT CONTROLLER ---
 @OptIn(ExperimentalMaterial3Api::class)
@@ -133,6 +164,8 @@ fun MainCastFlowApp(viewModel: CastViewModel) {
                         playbackProgress = playbackProgress,
                         isLoadingAudio = isLoadingAudio,
                         onTogglePlayPause = { viewModel.togglePlayPause() },
+                        onSkipBackward = { viewModel.seekTo(playbackProgress - 0.05f) },
+                        onSkipForward = { viewModel.seekTo(playbackProgress + 0.05f) },
                         onOpenFullPlayer = { detailEpisodeId = activeEpisode!!.id },
                         onClose = { viewModel.stopPlayback() }
                     )
@@ -196,44 +229,54 @@ fun MainCastFlowApp(viewModel: CastViewModel) {
                     detailEpisodeId = null
                 }
             } else {
-                when (activeTab) {
-                    "podcasts" -> PodcastsTabScreen(
-                        viewModel = viewModel,
-                        onNavigateToDiscover = { activeTab = "discover" },
-                        onListenFull = { episodeId ->
-                            detailEpisodeId = episodeId
-                        }
-                    )
-                    "discover" -> RssCurationScreen(
-                        viewModel = viewModel,
-                        onPlayEpisode = { episode ->
-                            viewModel.playEpisode(episode)
-                        },
-                        onListenFull = { episodeId ->
-                            detailEpisodeId = episodeId
-                        }
-                    )
-                    "filters" -> FiltersScreen(
-                        viewModel = viewModel,
-                        onPlayEpisode = { episode ->
-                            viewModel.playEpisode(episode)
-                        },
-                        onListenFull = { episodeId ->
-                            detailEpisodeId = episodeId
-                        }
-                    )
-                    "feed" -> FeedScreen(
-                        viewModel = viewModel,
-                        onListenFull = { episodeId ->
-                            detailEpisodeId = episodeId
-                        }
-                    )
-                    "profile" -> ProfilePlaylistScreen(
-                        viewModel = viewModel,
-                        onPlayEpisode = { episode ->
-                            viewModel.playEpisode(episode)
-                        }
-                    )
+                Box(modifier = Modifier.fillMaxSize()) {
+                    Box(modifier = Modifier.fillMaxSize().alpha(if (activeTab == "podcasts") 1f else 0f).zIndex(if (activeTab == "podcasts") 1f else 0f)) {
+                        PodcastsTabScreen(
+                            viewModel = viewModel,
+                            onNavigateToDiscover = { activeTab = "discover" },
+                            onListenFull = { episodeId ->
+                                detailEpisodeId = episodeId
+                            }
+                        )
+                    }
+                    Box(modifier = Modifier.fillMaxSize().alpha(if (activeTab == "discover") 1f else 0f).zIndex(if (activeTab == "discover") 1f else 0f)) {
+                        RssCurationScreen(
+                            viewModel = viewModel,
+                            onPlayEpisode = { episode ->
+                                viewModel.playEpisode(episode)
+                            },
+                            onListenFull = { episodeId ->
+                                detailEpisodeId = episodeId
+                            }
+                        )
+                    }
+                    Box(modifier = Modifier.fillMaxSize().alpha(if (activeTab == "filters") 1f else 0f).zIndex(if (activeTab == "filters") 1f else 0f)) {
+                        FiltersScreen(
+                            viewModel = viewModel,
+                            onPlayEpisode = { episode ->
+                                viewModel.playEpisode(episode)
+                            },
+                            onListenFull = { episodeId ->
+                                detailEpisodeId = episodeId
+                            }
+                        )
+                    }
+                    Box(modifier = Modifier.fillMaxSize().alpha(if (activeTab == "feed") 1f else 0f).zIndex(if (activeTab == "feed") 1f else 0f)) {
+                        FeedScreen(
+                            viewModel = viewModel,
+                            onListenFull = { episodeId ->
+                                detailEpisodeId = episodeId
+                            }
+                        )
+                    }
+                    Box(modifier = Modifier.fillMaxSize().alpha(if (activeTab == "profile") 1f else 0f).zIndex(if (activeTab == "profile") 1f else 0f)) {
+                        ProfilePlaylistScreen(
+                            viewModel = viewModel,
+                            onPlayEpisode = { episode ->
+                                viewModel.playEpisode(episode)
+                            }
+                        )
+                    }
                 }
             }
         }
@@ -1183,12 +1226,14 @@ fun PodcastsTabScreen(
                 }
             } else {
                 // List representation (Pocket Casts Detailed List view!)
+                val listState = rememberSaveable(saver = LazyListState.Saver) { LazyListState() }
                 LazyColumn(
+                    state = listState,
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    items(filteredAndSortedFeeds) { feed ->
+                    items(items = filteredAndSortedFeeds, key = { it.feedUrl }) { feed ->
                         val unplayed = getUnplayedCount(feed.title, feed.feedUrl)
                         Card(
                             modifier = Modifier
@@ -1647,13 +1692,15 @@ fun FiltersScreen(
                     )
                 }
             } else {
+                val listState = rememberSaveable(saver = LazyListState.Saver) { LazyListState() }
                 LazyColumn(
+                    state = listState,
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(horizontal = 16.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    items(listToDisplay) { episode ->
+                    items(items = listToDisplay, key = { it.id }) { episode ->
                         Card(
                             modifier = Modifier.fillMaxWidth(),
                             colors = CardDefaults.cardColors(containerColor = CleanSurface),
@@ -1747,6 +1794,8 @@ fun MiniPlayer(
     playbackProgress: Float,
     isLoadingAudio: Boolean,
     onTogglePlayPause: () -> Unit,
+    onSkipBackward: () -> Unit,
+    onSkipForward: () -> Unit,
     onOpenFullPlayer: () -> Unit,
     onClose: () -> Unit
 ) {
@@ -1754,6 +1803,17 @@ fun MiniPlayer(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp, vertical = 6.dp)
+            .height(60.dp)
+            .pointerInput(Unit) {
+                detectVerticalDragGestures { change, dragAmount ->
+                    change.consume()
+                    if (dragAmount < -20) {
+                        onOpenFullPlayer()
+                    } else if (dragAmount > 20) {
+                        onClose()
+                    }
+                }
+            }
             .clickable { onOpenFullPlayer() }
             .testTag("mini_player"),
         colors = CardDefaults.cardColors(containerColor = CleanSurface),
@@ -1816,14 +1876,44 @@ fun MiniPlayer(
                     )
                 } else {
                     IconButton(
+                        onClick = onSkipBackward,
+                        modifier = Modifier.size(32.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.FastRewind,
+                            contentDescription = "Voltar 10s",
+                            tint = CleanTextSecondary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                    IconButton(
                         onClick = onTogglePlayPause,
                         modifier = Modifier.size(36.dp).testTag("mini_player_play_pause")
                     ) {
+                        AnimatedContent(
+                            targetState = isPlaying,
+                            transitionSpec = {
+                                fadeIn(animationSpec = tween(300)) togetherWith fadeOut(animationSpec = tween(300))
+                            },
+                            label = "play_pause_anim"
+                        ) { playing ->
+                            Icon(
+                                imageVector = if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                                contentDescription = if (playing) "Pause" else "Play",
+                                tint = CleanPrimary,
+                                modifier = Modifier.size(24.dp)
+                            )
+                        }
+                    }
+                    IconButton(
+                        onClick = onSkipForward,
+                        modifier = Modifier.size(32.dp)
+                    ) {
                         Icon(
-                            imageVector = if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                            contentDescription = if (isPlaying) "Pause" else "Play",
-                            tint = CleanPrimary,
-                            modifier = Modifier.size(24.dp)
+                            imageVector = Icons.Filled.FastForward,
+                            contentDescription = "Avançar 10s",
+                            tint = CleanTextSecondary,
+                            modifier = Modifier.size(20.dp)
                         )
                     }
                 }
@@ -1880,10 +1970,11 @@ fun FeedScreen(
     }
 
     // Auto-play active episode when vertical page shifts, keeping it non-blocking
-    LaunchedEffect(pagerState.currentPage, feedCuts) {
-        if (feedCuts.isNotEmpty() && (isUserScrolled || activeEpisode == null)) {
+    LaunchedEffect(pagerState.currentPage) {
+        if (feedCuts.isNotEmpty()) {
             if (pagerState.currentPage < feedCuts.size) {
                 val ep = feedCuts[pagerState.currentPage]
+                // Only trigger if we aren't already playing this episode
                 if (activeEpisode?.id != ep.id) {
                     viewModel.playEpisode(ep, forceFull = true)
                 }
@@ -1892,7 +1983,7 @@ fun FeedScreen(
     }
 
     // Sync feed page automatically when activeEpisode changes externally (auto-advance, timeout, player skip)
-    LaunchedEffect(activeEpisode) {
+    LaunchedEffect(activeEpisode?.id) {
         if (activeEpisode != null && feedCuts.isNotEmpty() && !pagerState.isScrollInProgress) {
             val targetIndex = feedCuts.indexOfFirst { it.id == activeEpisode?.id }
             if (targetIndex >= 0 && targetIndex != pagerState.currentPage) {
@@ -1960,7 +2051,7 @@ fun FeedScreen(
                         if (isThisActive) {
                             viewModel.togglePlayPause()
                         } else {
-                            viewModel.playEpisode(episode, forceFull = true)
+                            viewModel.selectEpisode(episode)
                         }
                     },
                     onLikeClick = { viewModel.toggleLike(episode.id) },
@@ -1990,7 +2081,9 @@ fun FeedScreen(
                     },
                     onCreatorClick = { ep ->
                         selectedCreatorProfile = ep
-                    }
+                    },
+                    onSeek = { progress -> viewModel.seekTo(progress) },
+                    onPlayToPlayer = { viewModel.selectEpisode(episode) }
                 )
             }
         }
@@ -2319,13 +2412,16 @@ fun FeedScreen(
                         "👨‍👩‍👧‍👦 FAMÍLIA, INFÂNCIA E PARENTALIDADE" to listOf("Família", "Maternidade", "Paternidade", "Parentalidade")
                     )
 
+                    val taxonomyList = remember(taxonomy) { taxonomy.toList() }
+                    val listState = rememberSaveable(saver = LazyListState.Saver) { LazyListState() }
                     LazyColumn(
+                        state = listState,
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(max = 480.dp),
                         verticalArrangement = Arrangement.spacedBy(16.dp)
                     ) {
-                        items(taxonomy) { (categoryName, topicsList) ->
+                        items(items = taxonomyList, key = { it.first }) { (categoryName, topicsList) ->
                             Column {
                                 Text(
                                     text = categoryName,
@@ -2552,6 +2648,10 @@ fun CreatorPodcastProfileDialog(
                         // Subscribe / Follow Button
                         Button(
                             onClick = {
+                                viewModel.toggleSubscribeChannel(
+                                    creatorName = creatorEpisode.creatorName,
+                                    creatorAvatar = creatorEpisode.creatorAvatar
+                                )
                                 isSubscribed = !isSubscribed
                                 val msg = if (isSubscribed) "Inscrito no canal ${creatorEpisode.creatorName}!" else "Inscrição cancelada."
                                 Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
@@ -2734,7 +2834,9 @@ fun FeedPageItem(
     onSkipForward10s: () -> Unit,
     onSkipBackward10s: () -> Unit,
     onRemoveClick: () -> Unit,
-    onCreatorClick: (PodcastEpisode) -> Unit = {}
+    onCreatorClick: (PodcastEpisode) -> Unit = {},
+    onSeek: (Float) -> Unit,
+    onPlayToPlayer: () -> Unit
 ) {
     BoxWithConstraints(
         modifier = Modifier
@@ -2918,48 +3020,6 @@ fun FeedPageItem(
 
             Spacer(modifier = Modifier.height(contentSpacing))
 
-            // Interactive sound wave graphic bars (highly aesthetic, detailed, compact)
-            Row(
-                modifier = Modifier
-                    .height(if (isVeryShortScreen) 16.dp else 24.dp)
-                    .padding(horizontal = 40.dp),
-                horizontalArrangement = Arrangement.Center,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                for (i in 0 until 18) {
-                    val barHeightFactor = remember { mutableStateOf(0.2f) }
-                    LaunchedEffect(isCurrentlyPlaying) {
-                        if (isCurrentlyPlaying) {
-                            while (true) {
-                                delay(70 + Random.nextInt(100).toLong())
-                                barHeightFactor.value = 0.2f + Random.nextFloat() * 0.8f
-                            }
-                        } else {
-                            barHeightFactor.value = 0.2f
-                        }
-                    }
-
-                    val animatedHeight by animateDpAsState(
-                        targetValue = (if (isVeryShortScreen) 12.dp else 18.dp) * barHeightFactor.value,
-                        animationSpec = spring(dampingRatio = Spring.DampingRatioLowBouncy),
-                        label = "bar_height"
-                    )
-
-                    Box(
-                        modifier = Modifier
-                            .width(if (isVeryShortScreen) 3.dp else 4.dp)
-                            .height(animatedHeight)
-                            .padding(horizontal = 1.dp)
-                            .clip(RoundedCornerShape(1.5.dp))
-                            .background(
-                                if (i % 2 == 0) CleanPrimary else CleanPrimary.copy(alpha = 0.5f)
-                            )
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(contentSpacing))
-
             // Playback Controls Row (Play/Pause, Skip Backward 10s, Skip Forward 10s)
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -2983,12 +3043,17 @@ fun FeedPageItem(
                     )
                 }
 
-                // Play / Pause button with label
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                // Play / Pause button
+                CircularProgressKnob(
+                    progress = progress,
+                    onProgressChange = onSeek,
+                    modifier = Modifier
+                        .size(if (isVeryShortScreen) 70.dp else 88.dp)
+                ) {
                     IconButton(
                         onClick = onPlayPauseToggle,
                         modifier = Modifier
-                            .size(if (isVeryShortScreen) 70.dp else 88.dp)
+                            .size(if (isVeryShortScreen) 50.dp else 60.dp)
                             .clip(CircleShape)
                             .background(CleanPrimary)
                             .testTag("feed_play_pause")
@@ -2996,26 +3061,26 @@ fun FeedPageItem(
                         if (isLoading) {
                             CircularProgressIndicator(
                                 color = Color.White,
-                                modifier = Modifier.size(28.dp),
-                                strokeWidth = 3.dp
+                                modifier = Modifier.size(24.dp),
+                                strokeWidth = 2.dp
                             )
                         } else {
-                            Icon(
-                                if (isCurrentlyPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                                contentDescription = "Reproduzir ou Pausar",
-                                tint = Color.White,
-                                modifier = Modifier.size(if (isVeryShortScreen) 40.dp else 52.dp)
-                            )
+                            AnimatedContent(
+                                targetState = isCurrentlyPlaying,
+                                transitionSpec = {
+                                    fadeIn(animationSpec = tween(300)) togetherWith fadeOut(animationSpec = tween(300))
+                                },
+                                label = "play_pause_anim"
+                            ) { playing ->
+                                Icon(
+                                    if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                                    contentDescription = "Tocar/Pausar",
+                                    tint = Color.White,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            }
                         }
                     }
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Text(
-                        text = if (isCurrentlyPlaying) "Pause" else "Play",
-                        color = CleanPrimary,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 0.5.sp
-                    )
                 }
 
                 // Forward 10s button
@@ -3036,88 +3101,41 @@ fun FeedPageItem(
                 }
             }
 
-            Spacer(modifier = Modifier.height(if (isVeryShortScreen) 6.dp else 12.dp))
-
-            // Action Buttons Row (Like, IA Resumo, Share, Save, Remove, YouTube)
-            val context = LocalContext.current
-
-            LazyRow(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(if (isVeryShortScreen) 8.dp else 12.dp),
-                contentPadding = PaddingValues(horizontal = 4.dp),
-                modifier = Modifier.fillMaxWidth().padding(bottom = 2.dp)
+            // Interactive action buttons row
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 12.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                item {
-                    SidebarIconItem(
-                        icon = if (episode.isLiked) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
-                        label = "Gostar",
-                        tint = if (episode.isLiked) CleanLiveRed else CleanTextPrimary,
-                        onClick = onLikeClick,
-                        testTag = "feed_like_btn"
-                    )
+                IconButton(onClick = onSummaryClick, modifier = Modifier.size(40.dp).testTag("feed_action_summary")) {
+                    Icon(Icons.Filled.AutoAwesome, contentDescription = "Resumo IA", tint = CleanPrimary)
                 }
-
-                item {
-                    SidebarIconItem(
-                        icon = Icons.Filled.AutoAwesome,
-                        label = if (episode.summaryText != null) "Resumo" else "IA Resumo",
-                        tint = if (episode.summaryText != null) CleanGold else CleanPrimary,
-                        onClick = onSummaryClick,
-                        testTag = "feed_summary_btn"
-                    )
+                IconButton(onClick = onLikeClick, modifier = Modifier.size(40.dp).testTag("feed_action_like")) {
+                    Icon(Icons.Filled.FavoriteBorder, contentDescription = "Curtir", tint = CleanPrimary)
                 }
-
-                item {
-                    SidebarIconItem(
-                        icon = Icons.Filled.Share,
-                        label = "Partilhar",
-                        tint = CleanTextPrimary,
-                        onClick = onShareClick,
-                        testTag = "feed_share_btn"
-                    )
+                IconButton(onClick = onShareClick, modifier = Modifier.size(40.dp).testTag("feed_action_share")) {
+                    Icon(Icons.Filled.Share, contentDescription = "Compartilhar", tint = CleanPrimary)
                 }
-
-                item {
-                    SidebarIconItem(
-                        icon = if (episode.isSavedForOffline) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
-                        label = "Guardar",
-                        tint = if (episode.isSavedForOffline) CleanPrimary else CleanTextPrimary,
-                        onClick = onSaveClick,
-                        testTag = "feed_save_btn"
-                    )
-                }
-
-                item {
-                    SidebarIconItem(
-                        icon = Icons.Filled.Delete,
-                        label = "Remover",
-                        tint = CleanLiveRed,
-                        onClick = onRemoveClick,
-                        testTag = "feed_remove_btn"
-                    )
-                }
-
-                item {
-                    SidebarIconItem(
-                        icon = Icons.Filled.OpenInNew,
-                        label = "Ver no YouTube",
-                        tint = CleanPrimary,
-                        onClick = {
-                            val cleanTitle = episode.title.replace(Regex("[^\\p{L}\\p{N}\\s]"), " ").trim()
-                            val cleanCreator = episode.creatorName.replace(Regex("[^\\p{L}\\p{N}\\s]"), " ").trim()
-                            val rawQuery = "$cleanCreator $cleanTitle"
-                            val encoded = try { java.net.URLEncoder.encode(rawQuery, "UTF-8") } catch (e: Exception) { rawQuery }
-                            val intent = android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://www.youtube.com/results?search_query=$encoded"))
-                            try {
-                                context.startActivity(intent)
-                            } catch (e: Exception) {
-                                android.widget.Toast.makeText(context, "Impossível abrir YouTube", android.widget.Toast.LENGTH_SHORT).show()
-                            }
-                        },
-                        testTag = "feed_youtube_btn"
-                    )
+                IconButton(onClick = onPlayToPlayer, modifier = Modifier.size(40.dp).testTag("feed_action_play_to_player")) {
+                    Icon(Icons.Filled.PlayCircleOutline, contentDescription = "Enviar ao Player", tint = CleanPrimary)
                 }
             }
+
+        }
+
+        // Floating Right-Side Overlay Action Bar (TikTok / Reels style overlay)
+        val context = LocalContext.current
+        Column(
+            modifier = Modifier
+                .align(Alignment.CenterEnd)
+                .padding(end = 8.dp)
+                .background(CleanSurface.copy(alpha = 0.92f), RoundedCornerShape(24.dp))
+                .padding(vertical = 8.dp, horizontal = 4.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
         }
 
         // Footer Actions (Description + Scrubber + Language)
@@ -3151,19 +3169,6 @@ fun FeedPageItem(
                     modifier = Modifier.padding(top = 2.dp)
                 )
             }
-
-            Spacer(modifier = Modifier.height(4.dp))
-
-            // Bottom Progress bar scrubber
-            LinearProgressIndicator(
-                progress = { progress },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(3.dp)
-                    .clip(RoundedCornerShape(1.5.dp)),
-                color = CleanPrimary,
-                trackColor = CleanOutline.copy(alpha = 0.2f)
-            )
 
             Spacer(modifier = Modifier.height(4.dp))
 
@@ -3368,6 +3373,7 @@ fun SidebarIconItem(
 
 // --- SCREEN 2: FULL PODCAST PLAYER SCREEN ---
 @Composable
+@OptIn(ExperimentalMaterial3Api::class)
 fun PlayerScreen(
     episode: PodcastEpisode,
     viewModel: CastViewModel,
@@ -3721,8 +3727,16 @@ fun PlayerScreen(
                     Slider(
                         value = playbackProgress,
                         onValueChange = { viewModel.seekTo(it) },
+                        thumb = {
+                            Spacer(
+                                modifier = Modifier
+                                    .size(20.dp)
+                                    .clip(CircleShape)
+                                    .background(CleanPrimary)
+                                    .border(2.dp, Color.White, CircleShape)
+                            )
+                        },
                         colors = SliderDefaults.colors(
-                            thumbColor = CleanPrimary,
                             activeTrackColor = CleanPrimary,
                             inactiveTrackColor = CleanOutline.copy(0.3f)
                         ),
@@ -4100,22 +4114,14 @@ fun PlayerScreen(
                         // 5. Go to Podcast Symbol
                         IconButton(
                             onClick = {
-                                val foundChannel = (viewModel.curatedRssFeeds.value + viewModel.savedRssFeeds.value).find { it.title == episode.creatorName }
-                                val feedUrl = foundChannel?.feedUrl ?: ""
-                                if (feedUrl.isNotBlank()) {
-                                    viewModel.selectRssFeed(feedUrl)
-                                    onBack() // Close player to show feed details
-                                    Toast.makeText(context, "Abrindo canal do podcast...", Toast.LENGTH_SHORT).show()
-                                } else {
-                                    Toast.makeText(context, "Canal indisponível.", Toast.LENGTH_SHORT).show()
-                                }
+                                showCreatorProfileDialog = true
                             },
                             modifier = Modifier.size(44.dp)
                         ) {
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                 Icon(
                                     imageVector = Icons.Filled.Podcasts,
-                                    contentDescription = "Go to Podcast",
+                                    contentDescription = "Ver Canal",
                                     tint = CleanPrimary,
                                     modifier = Modifier.size(22.dp)
                                 )
@@ -4123,21 +4129,6 @@ fun PlayerScreen(
                             }
                         }
 
-                        // 6. AI Summary Symbol
-                        IconButton(
-                            onClick = { showSummaryPopup = true },
-                            modifier = Modifier.size(44.dp)
-                        ) {
-                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                Icon(
-                                    imageVector = Icons.Filled.AutoAwesome,
-                                    contentDescription = "Resumo por IA",
-                                    tint = if (episode.summaryText != null) CleanPrimary else CleanTextPrimary,
-                                    modifier = Modifier.size(22.dp)
-                                )
-                                Text("Resumo IA", fontSize = 8.sp, color = CleanTextSecondary, fontWeight = FontWeight.Bold)
-                            }
-                        }
 
                         // 7. About Episode Symbol
                         IconButton(
@@ -5270,24 +5261,6 @@ fun FavoritesScreen(
                                             Icons.Filled.Bookmark,
                                             contentDescription = "Remover favorito",
                                             tint = CleanPrimary,
-                                            modifier = Modifier.size(20.dp)
-                                        )
-                                    }
-
-                                    // View AI Summary
-                                    IconButton(
-                                        onClick = {
-                                            if (episode.summaryText == null) {
-                                                viewModel.generateSummary(episode)
-                                            }
-                                            showSummaryDialog = episode
-                                        },
-                                        modifier = Modifier.size(36.dp)
-                                    ) {
-                                        Icon(
-                                            Icons.Filled.AutoAwesome,
-                                            contentDescription = "Resumo IA",
-                                            tint = if (episode.summaryText != null) CleanGold else CleanTextSecondary,
                                             modifier = Modifier.size(20.dp)
                                         )
                                     }
@@ -7426,7 +7399,7 @@ fun RssCurationScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(16.dp)
-                    .verticalScroll(rememberScrollState())
+                    .verticalScroll(rememberSaveable(saver = ScrollState.Saver) { ScrollState(0) })
             ) {
                 // Header Row (Sleek Collapsible Search & Action Buttons)
                 Row(
@@ -7584,8 +7557,7 @@ fun RssCurationScreen(
                             .padding(bottom = 16.dp)
                     ) {
                         val featuredList = curatedFeeds.take(5)
-                        items(featuredList.size) { idx ->
-                            val feed = featuredList[idx]
+                        items(items = featuredList, key = { it.feedUrl }) { feed ->
                             val isSubscribed = savedFeeds.any { it.feedUrl == feed.feedUrl }
                             Card(
                                 modifier = Modifier
@@ -7746,8 +7718,7 @@ fun RssCurationScreen(
                             .fillMaxWidth()
                             .padding(bottom = 20.dp)
                     ) {
-                        items(savedFeeds.size) { index ->
-                            val feed = savedFeeds[index]
+                        items(items = savedFeeds, key = { it.feedUrl }) { feed ->
                             Column(
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 modifier = Modifier

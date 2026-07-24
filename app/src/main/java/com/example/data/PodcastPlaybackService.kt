@@ -1,207 +1,236 @@
 package com.example.data
 
-import android.app.*
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
-import android.graphics.Bitmap
 import android.os.Build
-import android.os.IBinder
 import androidx.core.app.NotificationCompat
+import androidx.media3.session.MediaSession
+import androidx.media3.session.MediaSessionService
 import com.example.MainActivity
-import coil.imageLoader
-import coil.request.ImageRequest
-import coil.request.SuccessResult
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.cancel
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
-class PodcastPlaybackService : Service() {
+class PodcastPlaybackService : MediaSessionService() {
+
+    private var mediaSession: MediaSession? = null
 
     companion object {
-        const val CHANNEL_ID = "podcast_playback_channel"
-        const val NOTIFICATION_ID = 101
-        
+        const val CHANNEL_ID = "podcast_playback_channel_v2"
+        const val NOTIFICATION_ID = 1001
+
         const val ACTION_PLAY_PAUSE = "com.example.data.ACTION_PLAY_PAUSE"
         const val ACTION_FORWARD = "com.example.data.ACTION_FORWARD"
         const val ACTION_BACKWARD = "com.example.data.ACTION_BACKWARD"
         const val ACTION_STOP = "com.example.data.ACTION_STOP"
-    }
+        const val ACTION_TOGGLE_FAVORITE = "com.example.data.ACTION_TOGGLE_FAVORITE"
+        const val ACTION_CHANGE_SPEED = "com.example.data.ACTION_CHANGE_SPEED"
+        const val ACTION_UPDATE_NOTIFICATION = "com.example.data.ACTION_UPDATE_NOTIFICATION"
 
-    private val serviceScope = CoroutineScope(Dispatchers.Main)
-    private var lastLoadedImageUrl: String? = null
-    private var lastLoadedBitmap: Bitmap? = null
+        fun updateNotification(context: Context) {
+            try {
+                val intent = Intent(context, PodcastPlaybackService::class.java).apply {
+                    action = ACTION_UPDATE_NOTIFICATION
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    context.startForegroundService(intent)
+                } else {
+                    context.startService(intent)
+                }
+            } catch (e: Exception) {
+                e.printStackTrace()
+            }
+        }
+    }
 
     override fun onCreate() {
         super.onCreate()
         createNotificationChannel()
+
+        // Promptly start foreground to satisfy Android foreground service requirement
+        startForegroundWithNotification()
+
+        try {
+            val player = PlaybackManager.getOrCreateExoPlayer(applicationContext)
+            val openAppIntent = Intent(this, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+            }
+            val pendingIntent = PendingIntent.getActivity(
+                this, 0, openAppIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+
+            mediaSession = MediaSession.Builder(this, player)
+                .setSessionActivity(pendingIntent)
+                .build()
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+    }
+
+    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? {
+        return mediaSession
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        super.onStartCommand(intent, flags, startId)
         when (intent?.action) {
-            "START_FOREGROUND" -> {
-                showNotification()
-            }
             ACTION_PLAY_PAUSE -> {
                 PlaybackManager.togglePlayPause(applicationContext)
-                showNotification()
             }
             ACTION_FORWARD -> {
                 PlaybackManager.skipForward(applicationContext)
-                showNotification() // update state
             }
             ACTION_BACKWARD -> {
                 PlaybackManager.skipBackward(applicationContext)
-                showNotification() // update state
+            }
+            ACTION_TOGGLE_FAVORITE -> {
+                PlaybackManager.toggleFavorite(applicationContext)
+            }
+            ACTION_CHANGE_SPEED -> {
+                PlaybackManager.cyclePlaybackSpeed()
             }
             ACTION_STOP -> {
-                PlaybackManager.stopPlayback(applicationContext)
-                stopSelf()
+                PlaybackManager.pausePlayback(applicationContext)
+                stopForegroundService()
+                return START_NOT_STICKY
+            }
+            ACTION_UPDATE_NOTIFICATION -> {
+                startForegroundWithNotification()
+            }
+            else -> {
+                startForegroundWithNotification()
             }
         }
         return START_STICKY
     }
 
-    override fun onTaskRemoved(rootIntent: Intent?) {
-        super.onTaskRemoved(rootIntent)
-        if (!PlaybackManager.isPlaying.value) {
-            stopSelf()
-        }
-    }
-
-    private fun showNotification() {
-        val activeEp = PlaybackManager.activeEpisode.value
-        val imageUrl = activeEp?.creatorAvatar ?: ""
-
-        if (imageUrl.isNotBlank() && imageUrl != lastLoadedImageUrl) {
-            serviceScope.launch {
-                val bitmap = loadBitmapFromUrl(imageUrl)
-                if (bitmap != null) {
-                    lastLoadedImageUrl = imageUrl
-                    lastLoadedBitmap = bitmap
-                    updateNotificationWithBitmap(bitmap)
-                } else {
-                    updateNotificationWithBitmap(null)
-                }
-            }
-        } else {
-            updateNotificationWithBitmap(lastLoadedBitmap)
-        }
-    }
-
-    private suspend fun loadBitmapFromUrl(url: String): Bitmap? = withContext(Dispatchers.IO) {
+    private fun startForegroundWithNotification() {
+        val notification = buildNotification()
         try {
-            val request = ImageRequest.Builder(applicationContext)
-                .data(url)
-                .allowHardware(false)
-                .build()
-            val result = applicationContext.imageLoader.execute(request)
-            if (result is SuccessResult) {
-                val drawable = result.drawable
-                if (drawable is android.graphics.drawable.BitmapDrawable) {
-                    drawable.bitmap
-                } else {
-                    null
-                }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
             } else {
-                null
+                startForeground(NOTIFICATION_ID, notification)
             }
         } catch (e: Exception) {
             e.printStackTrace()
-            null
         }
     }
 
-    private fun updateNotificationWithBitmap(bitmap: Bitmap?) {
-        val activeEp = PlaybackManager.activeEpisode.value
+    private fun buildNotification(): Notification {
+        val episode = PlaybackManager.activeEpisode.value
         val isPlaying = PlaybackManager.isPlaying.value
-
-        val title = activeEp?.title ?: "Nenhum podcast ativo"
-        val subtitle = activeEp?.creatorName ?: "CastFlow Player"
 
         val openAppIntent = Intent(this, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
         }
-        val pendingOpenIntent = PendingIntent.getActivity(
+        val contentPendingIntent = PendingIntent.getActivity(
             this, 0, openAppIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
         val playPauseIntent = Intent(this, PodcastPlaybackService::class.java).apply { action = ACTION_PLAY_PAUSE }
-        val pendingPlayPause = PendingIntent.getService(this, 1, playPauseIntent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val playPausePendingIntent = PendingIntent.getService(
+            this, 1, playPauseIntent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val backwardIntent = Intent(this, PodcastPlaybackService::class.java).apply { action = ACTION_BACKWARD }
+        val backwardPendingIntent = PendingIntent.getService(
+            this, 2, backwardIntent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
 
         val forwardIntent = Intent(this, PodcastPlaybackService::class.java).apply { action = ACTION_FORWARD }
-        val pendingForward = PendingIntent.getService(this, 2, forwardIntent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val forwardPendingIntent = PendingIntent.getService(
+            this, 3, forwardIntent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
 
         val stopIntent = Intent(this, PodcastPlaybackService::class.java).apply { action = ACTION_STOP }
-        val pendingStop = PendingIntent.getService(this, 3, stopIntent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val stopPendingIntent = PendingIntent.getService(
+            this, 4, stopIntent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        
+        val favoriteIntent = Intent(this, PodcastPlaybackService::class.java).apply { action = ACTION_TOGGLE_FAVORITE }
+        val favoritePendingIntent = PendingIntent.getService(
+            this, 5, favoriteIntent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        
+        val speedIntent = Intent(this, PodcastPlaybackService::class.java).apply { action = ACTION_CHANGE_SPEED }
+        val speedPendingIntent = PendingIntent.getService(
+            this, 6, speedIntent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val title = episode?.title ?: "CastFlow Podcast"
+        val creator = episode?.creatorName ?: "Tocando em segundo plano"
 
         val playPauseIcon = if (isPlaying) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play
-        val playPauseText = if (isPlaying) "Pausar" else "Reproduzir"
+        val playPauseTitle = if (isPlaying) "Pausar" else "Reproduzir"
+        val favoriteIcon = if (episode?.isLiked == true) android.R.drawable.btn_star_big_on else android.R.drawable.btn_star_big_off
 
-        val builder = NotificationCompat.Builder(this, CHANNEL_ID)
-            .setContentTitle(title)
-            .setContentText(subtitle)
+        val mediaStyle = androidx.media.app.NotificationCompat.MediaStyle()
+            .setShowActionsInCompactView(0, 1, 2)
+        
+        mediaSession?.let {
+            mediaStyle.setMediaSession(it.sessionCompatToken)
+        }
+
+        return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_media_play)
-            .setContentIntent(pendingOpenIntent)
+            .setLargeIcon(PlaybackManager.activeEpisodeBitmap)
+            .setContentTitle(title)
+            .setContentText(creator)
+            .setContentIntent(contentPendingIntent)
             .setOngoing(isPlaying)
+            .setOnlyAlertOnce(true)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-            .addAction(android.R.drawable.ic_media_rew, "Voltar 10s", PendingIntent.getService(
-                this, 4, Intent(this, PodcastPlaybackService::class.java).apply { action = ACTION_BACKWARD },
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-            ))
-            .addAction(playPauseIcon, playPauseText, pendingPlayPause)
-            .addAction(android.R.drawable.ic_media_ff, "Avançar 30s", pendingForward)
-            .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Fechar", pendingStop)
-            .setStyle(androidx.media.app.NotificationCompat.MediaStyle()
-                .setShowActionsInCompactView(0, 1, 2)
-            )
-            .setColor(0xFFFF5A5F.toInt())
-
-        if (bitmap != null) {
-            builder.setLargeIcon(bitmap)
-        }
-
-        val notification = builder.build()
-
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            try {
-                startForeground(
-                    NOTIFICATION_ID, 
-                    notification, 
-                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
-                )
-            } catch (e: Exception) {
-                startForeground(NOTIFICATION_ID, notification)
-            }
-        } else {
-            startForeground(NOTIFICATION_ID, notification)
-        }
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .addAction(android.R.drawable.ic_media_rew, "-10s", backwardPendingIntent)
+            .addAction(playPauseIcon, playPauseTitle, playPausePendingIntent)
+            .addAction(android.R.drawable.ic_media_ff, "+15s", forwardPendingIntent)
+            .addAction(favoriteIcon, "Favorito", favoritePendingIntent)
+            .addAction(android.R.drawable.ic_menu_sort_by_size, "Velocidade", speedPendingIntent)
+            .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Sair", stopPendingIntent)
+            .setStyle(mediaStyle)
+            .build()
     }
 
     private fun createNotificationChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val serviceChannel = NotificationChannel(
                 CHANNEL_ID,
-                "Podcast Playback Channel",
+                "CastFlow Controlo de Áudio",
                 NotificationManager.IMPORTANCE_LOW
             ).apply {
-                description = "Canal para controle de reprodução de áudio em segundo plano"
+                description = "Notificação persistente de reprodução do podcast"
                 setShowBadge(false)
             }
             val manager = getSystemService(NotificationManager::class.java)
-            manager.createNotificationChannel(serviceChannel)
+            manager?.createNotificationChannel(serviceChannel)
         }
     }
 
-    override fun onBind(intent: Intent?): IBinder? {
-        return null
+    private fun stopForegroundService() {
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                stopForeground(STOP_FOREGROUND_REMOVE)
+            } else {
+                @Suppress("DEPRECATION")
+                stopForeground(true)
+            }
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+        stopSelf()
     }
 
     override fun onDestroy() {
+        mediaSession?.run {
+            release()
+            mediaSession = null
+        }
+        PlaybackManager.releasePlayer()
         super.onDestroy()
-        serviceScope.cancel()
     }
 }
