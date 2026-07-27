@@ -59,3 +59,19 @@ data class CreatorPerformance(
     val totalEarnedTips: Int, // virtual currency
     val followerCount: Int
 )
+
+@Entity(tableName = "podcast_channels")
+data class PodcastChannel(
+    @PrimaryKey val feedUrl: String,
+    val title: String,
+    val description: String,
+    val imageUrl: String,
+    val category: String
+)
+
+data class Podcast(
+    val id: String,
+    val title: String,
+    val author: String,
+    val imageUrl: String
+)

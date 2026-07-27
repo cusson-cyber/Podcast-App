@@ -83,3 +83,15 @@ interface CreatorPerformanceDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertCreatorMetrics(metrics: CreatorPerformance)
 }
+
+@Dao
+interface PodcastChannelDao {
+    @Query("SELECT * FROM podcast_channels")
+    fun getAllSubscribedChannels(): Flow<List<PodcastChannel>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun subscribeChannel(channel: PodcastChannel)
+
+    @Query("DELETE FROM podcast_channels WHERE feedUrl = :feedUrl")
+    suspend fun unsubscribeChannel(feedUrl: String)
+}

@@ -9,6 +9,7 @@ import androidx.lifecycle.viewModelScope
 import com.example.data.database.CreatorPerformance
 import com.example.data.database.Playlist
 import com.example.data.database.PodcastEpisode
+import com.example.data.database.PodcastChannel
 import com.example.data.database.UserStats
 import com.example.data.repository.CastRepository
 import com.example.data.PlaybackManager
@@ -67,6 +68,18 @@ data class CollectionFolder(
 
 class CastViewModel(application: Application) : AndroidViewModel(application) {
     private val repository = CastRepository(application)
+    private val favoriteRepository = com.example.data.repository.FavoriteRepository()
+    val favorites = favoriteRepository.favorites
+
+    fun toggleFavorite(podcast: com.example.data.database.Podcast) {
+        if (favoriteRepository.isFavorite(podcast.id)) {
+            favoriteRepository.removeFavorite(podcast.id)
+        } else {
+            favoriteRepository.addFavorite(podcast)
+        }
+    }
+
+    fun isFavorite(podcastId: String): Boolean = favoriteRepository.isFavorite(podcastId)
 
     private val sharedPrefs = application.getSharedPreferences("castflow_rss_feeds", Context.MODE_PRIVATE)
 
@@ -111,13 +124,27 @@ class CastViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun saveRssChannel(channel: RssChannel) {
-        saveRssChannelToPrefs(channel)
-        _savedRssFeeds.value = loadRssChannelsFromPrefs()
+        android.util.Log.d("CastViewModel", "Saving channel: ${channel.title}")
+        viewModelScope.launch(Dispatchers.IO) {
+            repository.subscribeChannel(
+                PodcastChannel(
+                    feedUrl = channel.feedUrl,
+                    title = channel.title,
+                    description = channel.description,
+                    imageUrl = channel.imageUrl,
+                    category = channel.category
+                )
+            )
+            android.util.Log.d("CastViewModel", "Subscribed successfully")
+        }
     }
 
     fun removeSavedRssChannel(feedUrl: String) {
-        removeRssChannelFromPrefs(feedUrl)
-        _savedRssFeeds.value = loadRssChannelsFromPrefs()
+        android.util.Log.d("CastViewModel", "Removing channel: $feedUrl")
+        viewModelScope.launch(Dispatchers.IO) {
+            repository.unsubscribeChannel(feedUrl)
+            android.util.Log.d("CastViewModel", "Unsubscribed successfully")
+        }
     }
 
     init {
@@ -139,6 +166,18 @@ class CastViewModel(application: Application) : AndroidViewModel(application) {
     val playlists = repository.allPlaylists
     val userStats = repository.userStats
     val creatorMetrics = repository.allCreatorMetrics
+    val subscribedChannels = repository.allSubscribedChannels.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    val subscribedChannelsAsRss: StateFlow<List<RssChannel>> = repository.allSubscribedChannels.map { list ->
+        list.map { channel ->
+            RssChannel(
+                title = channel.title,
+                description = channel.description,
+                feedUrl = channel.feedUrl,
+                imageUrl = channel.imageUrl,
+                category = channel.category
+            )
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     // New recommendation flow
     private val _userFeedInput = MutableStateFlow<FeedInput>(FeedInput())
@@ -1248,21 +1287,23 @@ class CastViewModel(application: Application) : AndroidViewModel(application) {
 
     // Fast Subscribe / Unsubscribe channel toggle
     fun toggleSubscribeChannel(creatorName: String, creatorAvatar: String, feedUrl: String = "") {
-        val currentFeeds = savedRssFeeds.value
-        val existing = currentFeeds.find { 
-            it.title.equals(creatorName, ignoreCase = true) || (feedUrl.isNotEmpty() && it.feedUrl == feedUrl) 
-        }
-        if (existing != null) {
-            removeSavedRssChannel(existing.feedUrl)
-        } else {
-            val newChannel = RssChannel(
-                title = creatorName,
-                description = "Canal de podcast inscrito.",
-                feedUrl = if (feedUrl.isNotEmpty()) feedUrl else "https://rss.podcast.org/${creatorName.hashCode()}",
-                imageUrl = creatorAvatar,
-                category = "Inscrito"
-            )
-            saveRssChannel(newChannel)
+        viewModelScope.launch {
+            val currentSubscribed = subscribedChannels.value
+            val existing = currentSubscribed.find { 
+                it.title.equals(creatorName, ignoreCase = true) || (feedUrl.isNotEmpty() && it.feedUrl == feedUrl) 
+            }
+            if (existing != null) {
+                repository.unsubscribeChannel(existing.feedUrl)
+            } else {
+                val newChannel = PodcastChannel(
+                    title = creatorName,
+                    description = "Canal de podcast inscrito.",
+                    feedUrl = if (feedUrl.isNotEmpty()) feedUrl else "https://rss.podcast.org/${creatorName.hashCode()}",
+                    imageUrl = creatorAvatar,
+                    category = "Inscrito"
+                )
+                repository.subscribeChannel(newChannel)
+            }
         }
     }
 
@@ -1289,7 +1330,7 @@ class CastViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun playEpisode(episode: PodcastEpisode, forceFull: Boolean = true) {
+    fun playEpisode(episode: PodcastEpisode, forceFull: Boolean = true, initialPosition: Long? = null) {
 
         val previous = _activeEpisode.value
         if (previous != null && previous.id != episode.id) {
@@ -1300,7 +1341,13 @@ class CastViewModel(application: Application) : AndroidViewModel(application) {
         } else {
             _activeRssEpisode.value = null
         }
-        PlaybackManager.playEpisode(getApplication(), episode, forceFull)
+        PlaybackManager.playEpisode(getApplication(), episode, forceFull, initialPosition = initialPosition)
+    }
+
+    fun transferPlaybackFromFeed(episode: PodcastEpisode) {
+        val position = com.example.data.FeedPlaybackManager.getCurrentPosition()
+        com.example.data.FeedPlaybackManager.pausePlayback()
+        playEpisode(episode, forceFull = true, initialPosition = position)
     }
 
     fun togglePlayPause() {

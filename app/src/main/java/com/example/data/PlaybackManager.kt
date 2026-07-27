@@ -197,7 +197,8 @@ object PlaybackManager {
 
     var activeEpisodeBitmap: android.graphics.Bitmap? = null
     
-    fun playEpisode(context: Context, episode: PodcastEpisode, forceFull: Boolean = true, attempt: Int = 0) {
+    fun playEpisode(context: Context, episode: PodcastEpisode, forceFull: Boolean = true, attempt: Int = 0, initialPosition: Long? = null) {
+        com.example.data.FeedPlaybackManager.pausePlayback()
         _activeEpisode.value = episode
         _isPlayingFullEpisode.value = forceFull
         _playbackProgress.value = 0f
@@ -265,7 +266,9 @@ object PlaybackManager {
                     player.setPlaybackSpeed(_playbackSpeed.value)
                     player.prepare()
 
-                    if (savedProgress > 0 && forceFull) {
+                    if (initialPosition != null) {
+                        player.seekTo(initialPosition)
+                    } else if (savedProgress > 0 && forceFull) {
                         player.seekTo(savedProgress)
                     } else if (!forceFull) {
                         player.seekTo(episode.cutStartMs)
@@ -281,7 +284,7 @@ object PlaybackManager {
                     Log.e(TAG, "Exceção ao configurar ExoPlayer na tentativa $attempt: ${e.message}", e)
                     _isLoadingAudio.value = false
                     if (attempt < 3) {
-                        playEpisode(context, episode, forceFull, attempt + 1)
+                        playEpisode(context, episode, forceFull, attempt + 1, initialPosition)
                     } else {
                         _audioError.value = "Falha de conexão: ${e.message}"
                         onTimeoutOrErrorListener?.invoke(episode)
@@ -297,6 +300,8 @@ object PlaybackManager {
             pausePlayback(context)
         } else {
             try {
+                // Pause feed player if playing
+                com.example.data.FeedPlaybackManager.pausePlayback()
                 player.play()
                 _isPlaying.value = true
                 startForegroundPlaybackService(context)
@@ -467,8 +472,8 @@ object PlaybackManager {
         _activeEpisode.value = null
         updateWidget(context)
         
-        val intent = Intent(context, PodcastPlaybackService::class.java)
-        context.stopService(intent)
+        // Removed: context.stopService(intent) 
+        // We should let the MediaSessionService handle its own lifecycle based on playback state
     }
 
     private fun startForegroundPlaybackService(context: Context) {

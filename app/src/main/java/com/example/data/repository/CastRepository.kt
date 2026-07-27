@@ -23,12 +23,14 @@ class CastRepository(context: Context) {
     private val playlistDao = db.playlistDao()
     private val userStatsDao = db.userStatsDao()
     private val creatorPerformanceDao = db.creatorPerformanceDao()
+    private val podcastChannelDao = db.podcastChannelDao()
 
     val allEpisodes: Flow<List<PodcastEpisode>> = episodeDao.getAllEpisodes()
     val offlineEpisodes: Flow<List<PodcastEpisode>> = episodeDao.getOfflineEpisodes()
     val allPlaylists: Flow<List<Playlist>> = playlistDao.getAllPlaylists()
     val userStats: Flow<UserStats?> = userStatsDao.getUserStats()
     val allCreatorMetrics: Flow<List<CreatorPerformance>> = creatorPerformanceDao.getAllCreatorMetrics()
+    val allSubscribedChannels: Flow<List<PodcastChannel>> = podcastChannelDao.getAllSubscribedChannels()
 
     suspend fun checkAndSeedDatabase() {
         episodeDao.deleteOldMockEpisodes()
@@ -453,5 +455,13 @@ class CastRepository(context: Context) {
                 )
             )
         }
+    }
+
+    suspend fun subscribeChannel(channel: PodcastChannel) {
+        podcastChannelDao.subscribeChannel(channel)
+    }
+
+    suspend fun unsubscribeChannel(feedUrl: String) {
+        podcastChannelDao.unsubscribeChannel(feedUrl)
     }
 }

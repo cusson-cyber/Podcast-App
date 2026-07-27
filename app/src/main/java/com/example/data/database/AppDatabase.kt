@@ -10,9 +10,10 @@ import androidx.room.RoomDatabase
         PodcastEpisode::class,
         Playlist::class,
         UserStats::class,
-        CreatorPerformance::class
+        CreatorPerformance::class,
+        PodcastChannel::class
     ],
-    version = 3,
+    version = 4,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -20,6 +21,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun playlistDao(): PlaylistDao
     abstract fun userStatsDao(): UserStatsDao
     abstract fun creatorPerformanceDao(): CreatorPerformanceDao
+    abstract fun podcastChannelDao(): PodcastChannelDao
 
     companion object {
         @Volatile
