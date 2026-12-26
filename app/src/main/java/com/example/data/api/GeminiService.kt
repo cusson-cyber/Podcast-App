@@ -1,74 +1,87 @@
 package com.example.data.api
 
-import com.example.BuildConfig
+import android.content.Context
+import android.util.Base64
+import com.example.core.ai.UserAiCredentialStore
+import com.example.core.config.AppConfig
+import com.example.data.database.PodcastEpisode
 import com.squareup.moshi.Json
 import com.squareup.moshi.JsonClass
 import com.squareup.moshi.Moshi
+import com.squareup.moshi.Types
 import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
-import okhttp3.OkHttpClient
-import retrofit2.Retrofit
-import retrofit2.converter.moshi.MoshiConverterFactory
-import retrofit2.http.Body
-import retrofit2.http.POST
-import retrofit2.http.Path
-import retrofit2.http.Query
-import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import org.json.JSONArray
-import org.json.JSONObject
-import com.example.data.database.PodcastEpisode
+import okhttp3.OkHttpClient
+import retrofit2.converter.moshi.MoshiConverterFactory
+import retrofit2.http.Body
+import retrofit2.http.Header
+import retrofit2.http.POST
+import retrofit2.http.Path
+import java.util.concurrent.TimeUnit
 
-// --- Moshi Models for Gemini ---
+@JsonClass(generateAdapter = true)
+data class GeminiInlineData(
+    @param:Json(name = "mimeType") val mimeType: String,
+    @param:Json(name = "data") val data: String
+)
 
 @JsonClass(generateAdapter = true)
 data class GeminiPart(
-    @Json(name = "text") val text: String? = null
+    @param:Json(name = "text") val text: String? = null,
+    @param:Json(name = "inlineData") val inlineData: GeminiInlineData? = null
 )
 
 @JsonClass(generateAdapter = true)
 data class GeminiContent(
-    @Json(name = "parts") val parts: List<GeminiPart>
+    @param:Json(name = "parts") val parts: List<GeminiPart>
 )
 
 @JsonClass(generateAdapter = true)
 data class GeminiGenerationConfig(
-    @Json(name = "temperature") val temperature: Float? = null,
-    @Json(name = "maxOutputTokens") val maxOutputTokens: Int? = null
+    @param:Json(name = "temperature") val temperature: Float? = null,
+    @param:Json(name = "maxOutputTokens") val maxOutputTokens: Int? = null
 )
 
 @JsonClass(generateAdapter = true)
 data class GeminiRequest(
-    @Json(name = "contents") val contents: List<GeminiContent>,
-    @Json(name = "generationConfig") val generationConfig: GeminiGenerationConfig? = null,
-    @Json(name = "systemInstruction") val systemInstruction: GeminiContent? = null
+    @param:Json(name = "contents") val contents: List<GeminiContent>,
+    @param:Json(name = "generationConfig") val generationConfig: GeminiGenerationConfig? = null,
+    @param:Json(name = "systemInstruction") val systemInstruction: GeminiContent? = null
 )
 
 @JsonClass(generateAdapter = true)
 data class GeminiCandidate(
-    @Json(name = "content") val content: GeminiContent? = null
+    @param:Json(name = "content") val content: GeminiContent? = null
 )
 
 @JsonClass(generateAdapter = true)
 data class GeminiResponse(
-    @Json(name = "candidates") val candidates: List<GeminiCandidate>? = null
+    @param:Json(name = "candidates") val candidates: List<GeminiCandidate>? = null
 )
-
-// --- Retrofit Interface ---
 
 interface GeminiApiService {
     @POST("v1beta/models/{model}:generateContent")
     suspend fun generateContent(
         @Path("model") model: String,
-        @Query("key") apiKey: String,
+        @Header("x-goog-api-key") apiKey: String,
         @Body request: GeminiRequest
     ): GeminiResponse
 }
 
-// --- Service Client ---
+class MissingAiCredentialException : IllegalStateException(
+    "Nenhuma chave API Gemini pessoal configurada. Adicione a sua chave em Definições."
+)
+
+typealias MissingUserApiKeyException = MissingAiCredentialException
 
 object GeminiClient {
-    private const val BASE_URL = "https://generativelanguage.googleapis.com/"
+    internal val defaultModels = listOf(
+        "gemini-2.5-flash",
+        "gemini-flash-latest",
+        "gemini-3.5-flash"
+    )
 
     private val moshi = Moshi.Builder()
         .add(KotlinJsonAdapterFactory())
@@ -76,517 +89,326 @@ object GeminiClient {
 
     private val okHttpClient = OkHttpClient.Builder()
         .connectTimeout(60, TimeUnit.SECONDS)
-        .readTimeout(60, TimeUnit.SECONDS)
-        .writeTimeout(60, TimeUnit.SECONDS)
+        .readTimeout(90, TimeUnit.SECONDS)
+        .writeTimeout(90, TimeUnit.SECONDS)
         .build()
 
-    val apiService: GeminiApiService by lazy {
-        Retrofit.Builder()
-            .baseUrl(BASE_URL)
-            .client(okHttpClient)
-            .addConverterFactory(MoshiConverterFactory.create(moshi))
-            .build()
-            .create(GeminiApiService::class.java)
+    private val dynamicClient = DynamicRetrofitClient(
+        serviceClass = GeminiApiService::class.java,
+        externalUrlReader = { AppConfig.geminiBaseUrl },
+        externalUrlWriter = { AppConfig.geminiBaseUrl = it },
+        fallbackUrl = "https://generativelanguage.googleapis.com/",
+        baseOkHttpClient = okHttpClient,
+        converterFactory = MoshiConverterFactory.create(moshi)
+    )
+
+    @Volatile
+    private var credentialStore: UserAiCredentialStore? = null
+
+    fun init(context: Context) {
+        credentialStore = UserAiCredentialStore.getInstance(context.applicationContext)
     }
 
-    suspend fun generatePodcastSummary(title: String, description: String, topic: String): String = withContext(Dispatchers.IO) {
-        val apiKey = BuildConfig.GEMINI_API_KEY
-        if (apiKey.isEmpty() || apiKey == "MY_GEMINI_API_KEY") {
-            // Return fallback summary if API Key is not set or placeholder
-            return@withContext getLocalFallbackSummary(title, topic)
+    fun getCredentialStore(): UserAiCredentialStore? = credentialStore
+
+    fun hasActiveUserCredential(context: Context? = null): Boolean {
+        if (context != null && credentialStore == null) {
+            init(context)
+        }
+        return !credentialStore?.getUserApiKeyOrNull().isNullOrBlank()
+    }
+
+    fun isAiReady(context: Context? = null): Boolean =
+        hasActiveUserCredential(context)
+
+    val currentBaseUrl: String
+        get() {
+            dynamicClient.getRetrofit()
+            return dynamicClient.currentBaseUrl
+        }
+
+    fun setBaseUrl(url: String): Boolean = dynamicClient.setBaseUrl(url)
+
+    internal fun currentRetrofitBaseUrl(): String = dynamicClient.getRetrofit().baseUrl().toString()
+
+    val apiService: GeminiApiService
+        get() = dynamicClient.getService()
+
+    internal suspend fun executeWithUserCredential(
+        request: GeminiRequest,
+        models: List<String> = defaultModels,
+        explicitKey: String? = null
+    ): GeminiResponse {
+        val apiKey = explicitKey?.trim()?.takeIf { it.isNotBlank() }
+            ?: credentialStore?.getUserApiKeyOrNull()
+            ?: throw MissingAiCredentialException()
+        var lastError: Exception? = null
+        for (model in models) {
+            try {
+                return apiService.generateContent(model, apiKey, request)
+            } catch (e: retrofit2.HttpException) {
+                lastError = e
+                // Do not retry other models when key itself is rejected (400/401/403) or quota exhausted (429)
+                if (e.code() == 400 || e.code() == 401 || e.code() == 403 || e.code() == 429) {
+                    throw e
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                val safeMsg = UserAiCredentialStore.redactSecrets(e.message, apiKey)
+                lastError = IllegalStateException(safeMsg.ifBlank { "Falha de rede ao contactar a API Gemini." })
+            }
+        }
+        throw lastError ?: IllegalStateException("Falha ao contactar a API Gemini.")
+    }
+
+    internal fun extractText(response: GeminiResponse): String? =
+        response.candidates?.firstOrNull()?.content?.parts?.firstOrNull()?.text?.trim()
+
+    internal fun stripMarkdownJsonFences(raw: String): String {
+        val trimmed = raw.trim()
+        if (!trimmed.startsWith("```")) return trimmed
+        return trimmed
+            .removePrefix("```json")
+            .removePrefix("```JSON")
+            .removePrefix("```")
+            .removeSuffix("```")
+            .trim()
+    }
+
+    suspend fun generatePodcastRecommendations(
+        userHistory: String,
+        language: String,
+        category: String? = null
+    ): List<PodcastEpisode> = withContext(Dispatchers.IO) {
+        if (!isAiReady()) {
+            return@withContext emptyList()
+        }
+
+        val categoryPrompt = if (!category.isNullOrBlank() && category != "Todos" && category != "Geral") {
+            "Gere uma lista de exatamente 5 podcasts reais sobre o tema específico: '$category'."
+        } else {
+            "Gere uma lista de exatamente 5 podcasts reais que estão em alta nos mercados: Portugal, Brasil, PALOP e Internacional."
         }
 
         val prompt = """
-            Você é o assistente de IA da plataforma de podcasts CastFlow.
-            Por favor, gere um resumo completo, dinâmico e detalhado focado estritamente no episódio do podcast em si, capturando a essência real da conversa, a dinâmica entre os apresentadores/convidados e os tópicos debatidos.
-            IMPORTANTE: Evite focar o resumo em tópicos acadêmicos ou lições de aprendizado executivo/educacional. Em vez disso, foque na narrativa do debate, nas opiniões reais expressadas e nas interações reais do episódio.
-            
+            $categoryPrompt
+            Priorize criadores profissionais de mídia bem estabelecida (ex: RTP Play, SIC Notícias, Rádio Renascença, RFI em Português, BBC, CBN, Jovem Pan, NPR, France Inter).
+            Idioma solicitado: $language (se for "Todas" ou "Português", priorize Português).
+            Histórico recente do utilizador: ${userHistory.take(300)}
+
+            Retorne APENAS um array JSON válido de objetos com os seguintes campos:
+            - id: String única e estável (ex: "rec_cat_${category?.hashCode() ?: 0}_1")
+            - channelId: String única do canal
+            - title: Título real do episódio ou podcast
+            - description: Breve descrição
+            - creatorName: Nome da emissora/criador
+            - creatorAvatar: URL válida de imagem HTTPS para a capa
+            - topic: "${category ?: "Geral"}"
+            - audioUrl: URL de áudio MP3 direta e funcional
+            - fullDuration: Duração formatada (ex: "25:00")
+            - likesCount: int
+            - sharesCount: int
+            - tipsCount: int
+            - summaryText: Resumo informativo do episódio em 2 frases
+            - region: String ("Portugal", "Brasil", "África" ou "América")
+
+            NÃO adicione nenhuma introdução, explicação ou formatação Markdown. Apenas o JSON puro.
+        """.trimIndent()
+
+        val request = GeminiRequest(
+            contents = listOf(GeminiContent(parts = listOf(GeminiPart(text = prompt)))),
+            generationConfig = GeminiGenerationConfig(temperature = 0.7f)
+        )
+
+        return@withContext try {
+            val response = executeWithUserCredential(request)
+            val raw = extractText(response).orEmpty()
+            val cleaned = stripMarkdownJsonFences(raw)
+            val listType = Types.newParameterizedType(List::class.java, PodcastEpisode::class.java)
+            val adapter = moshi.adapter<List<PodcastEpisode>>(listType)
+            adapter.fromJson(cleaned) ?: emptyList()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+            emptyList()
+        }
+    }
+
+    suspend fun generatePodcastSummary(title: String, description: String, topic: String): String = withContext(Dispatchers.IO) {
+        if (!isAiReady()) {
+            return@withContext getMissingCredentialSummaryMessage()
+        }
+
+        val prompt = """
+            Você é o assistente de IA da plataforma de podcasts LydraCast.
+            Gere um resumo completo, dinâmico e detalhado focado estritamente no episódio do podcast, capturando a essência real da conversa e os tópicos debatidos.
+
             Título do episódio: "$title" (Tema: "$topic")
             Descrição oficial fornecida: "$description"
-            
+
             Estruture o resumo da seguinte forma:
-            1. 🎙️ **Dinâmica & Visão Geral** (Uma sinopse narrativa e engajadora do bate-papo, quem participou e a vibe ou contexto do debate)
-            2. 📌 **Debates e Argumentos Centrais** (3 a 5 pontos detalhados descrevendo as principais discussões, opiniões trazidas pelos participantes e polêmicas ou visões compartilhadas no episódio)
-            3. 🌟 **Destaques & Falas Marcantes** (Frases memoráveis, piadas recorrentes, reflexões ou tiradas brilhantes apresentadas na conversa)
-            
-            Use um tom fluído, jornalístico, dinâmico e descritivo do episódio em si. Escreva em português brasileiro.
+            1. 🎙️ **Dinâmica & Visão Geral**
+            2. 📌 **Debates e Argumentos Centrais**
+            3. 🌟 **Destaques & Falas Marcantes**
+
+            Use um tom fluído, jornalístico e descritivo. Escreva em português.
+        """.trimIndent()
+
+        val request = GeminiRequest(
+            contents = listOf(GeminiContent(parts = listOf(GeminiPart(text = prompt)))),
+            generationConfig = GeminiGenerationConfig(temperature = 0.5f),
+            systemInstruction = GeminiContent(
+                parts = listOf(GeminiPart(text = "Você é um produtor de resumos educativos concisos e precisos."))
+            )
+        )
+
+        return@withContext try {
+            val response = executeWithUserCredential(request)
+            val text = extractText(response)
+            text?.takeIf { it.isNotBlank() } ?: getLocalFallbackSummary(title, topic)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+            getLocalFallbackSummary(title, topic) + "\n\n*(Nota: Não foi possível contactar o serviço de IA neste momento.)*"
+        }
+    }
+
+    suspend fun generateMicroSummary(description: String): String = withContext(Dispatchers.IO) {
+        if (!isAiReady() || description.isBlank()) {
+            return@withContext description.take(120)
+        }
+
+        val prompt = """
+            Resuma a seguinte descrição de episódio em um micro-resumo atrativo de NO MÁXIMO 2 LINHAS (cerca de 20 palavras):
+            "$description"
+
+            Responda APENAS com o texto curto e nada mais.
+        """.trimIndent()
+
+        val request = GeminiRequest(
+            contents = listOf(GeminiContent(parts = listOf(GeminiPart(text = prompt)))),
+            generationConfig = GeminiGenerationConfig(temperature = 0.4f, maxOutputTokens = 60)
+        )
+
+        return@withContext try {
+            val response = executeWithUserCredential(request)
+            val text = extractText(response)
+            text?.takeIf { it.isNotBlank() } ?: description.take(120)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+            description.take(120)
+        }
+    }
+
+    suspend fun filterSpamAndSelectTop(episodes: List<PodcastEpisode>, category: String): List<PodcastEpisode> = withContext(Dispatchers.IO) {
+        if (!isAiReady() || episodes.isEmpty()) {
+            return@withContext episodes
+        }
+
+        val episodeSummaryList = episodes.joinToString("\n") { ep ->
+            "ID: ${ep.id} | Titulo: ${ep.title} | Criador: ${ep.creatorName} | Desc: ${ep.description.take(100)}"
+        }
+
+        val prompt = """
+            Analise os episódios abaixo e filtre feeds de teste, spams ou conteúdo sem relevância para a categoria '$category'.
+            Devolva APENAS um array JSON de IDs das opções válidas (ex: ["id1", "id2"]).
+
+            Listagem:
+            $episodeSummaryList
+        """.trimIndent()
+
+        val request = GeminiRequest(
+            contents = listOf(GeminiContent(parts = listOf(GeminiPart(text = prompt)))),
+            generationConfig = GeminiGenerationConfig(temperature = 0.2f)
+        )
+
+        return@withContext try {
+            val response = executeWithUserCredential(request)
+            val cleaned = stripMarkdownJsonFences(extractText(response).orEmpty())
+            val listType = Types.newParameterizedType(List::class.java, String::class.java)
+            val adapter = moshi.adapter<List<String>>(listType)
+            val validIds = adapter.fromJson(cleaned) ?: emptyList()
+            if (validIds.isNotEmpty()) {
+                val filtered = episodes.filter { validIds.contains(it.id) }
+                if (filtered.isNotEmpty()) return@withContext filtered
+            }
+            episodes
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+            episodes
+        }
+    }
+
+    suspend fun transcribeAudio(
+        audioBytes: ByteArray,
+        mimeType: String,
+        title: String,
+        creatorName: String,
+        language: String,
+        offsetSeconds: Long = 0L
+    ): String? = withContext(Dispatchers.IO) {
+        if (!hasActiveUserCredential() || audioBytes.isEmpty()) {
+            return@withContext null
+        }
+
+        val h = offsetSeconds.coerceAtLeast(0L) / 3600L
+        val m = (offsetSeconds.coerceAtLeast(0L) % 3600L) / 60L
+        val s = offsetSeconds.coerceAtLeast(0L) % 60L
+        val startLabel = if (h > 0L) String.format(java.util.Locale.US, "%02d:%02d:%02d", h, m, s)
+        else String.format(java.util.Locale.US, "%02d:%02d", m, s)
+
+        val base64Audio = Base64.encodeToString(audioBytes, Base64.NO_WRAP)
+        val prompt = """
+            Transcreve integral e literalmente o áudio deste segmento do podcast ("$title" de $creatorName, idioma esperado: $language).
+            Este segmento começa aproximadamente em [$startLabel] do episódio completo.
+            Regras obrigatórias:
+            1. Transcreve TODAS as falas ouvidas do início ao fim deste segmento sem resumir ou omitir trechos.
+            2. Nunca inventes falas ou conteúdo fictício.
+            3. Formata cada frase/bloco com timestamp ABSOLUTO a partir de [$startLabel] no formato exato [MM:SS] ou [HH:MM:SS]:
+               [$startLabel] (Locutor): Texto transcrito...
+            4. Mantém o idioma original falado no áudio.
         """.trimIndent()
 
         val request = GeminiRequest(
             contents = listOf(
                 GeminiContent(
-                    parts = listOf(GeminiPart(text = prompt))
+                    parts = listOf(
+                        GeminiPart(inlineData = GeminiInlineData(mimeType = mimeType, data = base64Audio)),
+                        GeminiPart(text = prompt)
+                    )
                 )
             ),
-            generationConfig = GeminiGenerationConfig(temperature = 0.5f),
-            systemInstruction = GeminiContent(
-                parts = listOf(GeminiPart(text = "Você é um produtor de resumos educativos concisos e extremamente eficientes."))
-            )
+            generationConfig = GeminiGenerationConfig(temperature = 0.1f, maxOutputTokens = 8192)
         )
 
-        val modelsToTry = listOf(
-            "gemini-2.5-flash",
-            "gemini-1.5-flash",
-            "gemini-2.0-flash",
-            "gemini-3.5-flash",
-            "gemini-flash-latest"
-        )
-
-        var lastException: Exception? = null
-
-        for (model in modelsToTry) {
-            try {
-                val response = apiService.generateContent(model, apiKey, request)
-                val text = response.candidates?.firstOrNull()?.content?.parts?.firstOrNull()?.text
-                if (!text.isNullOrBlank()) {
-                    return@withContext text
-                }
-            } catch (e: Exception) {
-                lastException = e
-                // Continue to the next model
-            }
+        return@withContext try {
+            val response = executeWithUserCredential(request, models = listOf("gemini-2.5-flash", "gemini-flash-latest"))
+            extractText(response)?.takeIf { it.isNotBlank() }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+            null
         }
-
-        // If we reached here, all network model calls failed. Fallback to local offline summary.
-        val errorMsg = lastException?.message ?: "Desconhecido"
-        getLocalFallbackSummary(title, topic) + "\n\n*(Nota: Resumo gerado de forma simulada inteligente. Conexão real indisponível. Erro retornado: $errorMsg)*"
     }
+
+    private fun getMissingCredentialSummaryMessage(): String =
+        "⚠️ Chave Gemini pessoal não configurada.\n\nPara ativar resumos por IA com a sua própria chave, adicione-a em Definições → Chave API Gemini."
 
     private fun getLocalFallbackSummary(title: String, topic: String): String {
         return """
             🎙️ **Visão Geral do Episódio**
-            Neste episódio instigante sobre o tema "$topic", os participantes trazem análises profundas, reflexões essenciais e as discussões mais recentes que estão movimentando a área. O debate contextualiza os desafios de forma simples e envolvendo.
+            Em "$title" (tema: "$topic"), os participantes abordam os pontos centrais e perspetivas atuais sobre o assunto.
 
             📌 **Principais Temas e Debates**
-            - **Análise Contextual**: Discussões detalhadas sobre as dificuldades atuais e as soluções práticas discutidas no decorrer do episódio.
-            - **Tendências e Perspectivas**: Um mergulho nas visões de futuro e tecnologias emergentes apresentadas pelos debatedores.
-            - **Perguntas e Respostas**: Esclarecimento de dúvidas comuns e desmistificação de conceitos complexos que surgem durante a conversa.
+            - Análise Contextual
+            - Tendências e Perspectivas
+            - Perguntas e Respostas
 
-            🌟 **Destaques e Momentos Marcantes**
-            "A paixão pela inovação e a busca constante pela evolução são os pilares para superar qualquer obstáculo técnico", uma reflexão marcante compartilhada no encerramento deste incrível episódio.
+            🌟 **Destaques**
+            Consulte a descrição oficial e capítulos para navegar diretamente pelos momentos principais.
         """.trimIndent()
-    }
-
-    suspend fun generateInitialEpisodes(): List<PodcastEpisode> = withContext(Dispatchers.IO) {
-        val apiKey = BuildConfig.GEMINI_API_KEY
-        if (apiKey.isEmpty() || apiKey == "MY_GEMINI_API_KEY") {
-            return@withContext getLocalFallbackSeedEpisodes()
-        }
-
-        val prompt = """
-            Gere uma lista de exatamente 7 episódios iniciais fantásticos e renomados de podcasts em português do Brasil, distribuídos entre as seguintes categorias/tópicos: "Tecnologia", "Produtividade", "Ciência", "Negócios", "Educação".
-            O retorno DEVE ser um array JSON válido de objetos com os seguintes campos (use exatamente estes nomes de chaves):
-            - id: String única (ex: "ai_gen_1", "ai_gen_2", etc)
-            - title: Título do episódio de podcast renomado real (em português)
-            - description: Descrição envolvente e detalhada (em português, mínimo de 150 caracteres)
-            - creatorName: Nome do podcast/criador (ex: "NerdCast", "Braincast", "Hipsters Ponto Tech", "Os Sócios", "Mamilos", "SciCast", etc)
-            - creatorAvatar: URL de imagem válida de avatar do Unsplash (ex: "https://images.unsplash.com/photo-1516280440614-37939bbacd6a?auto=format&fit=crop&w=150&q=80")
-            - topic: Um dos tópicos: "Tecnologia", "Produtividade", "Ciência", "Negócios" ou "Educação"
-            - audioUrl: Uma URL de áudio MP3 pública e real que funcione para streaming direto (ex: usar "https://traffic.libsyn.com/secure/tedtalksdaily/EricTopol_2023.mp3" ou "https://traffic.libsyn.com/secure/astronomycast/Astro680.mp3")
-            - fullDuration: Duração formatada em mm:ss ou hh:mm:ss (ex: "45:30")
-            - likesCount: número inteiro aleatório entre 5000 e 50000
-            - sharesCount: número inteiro aleatório entre 500 e 10000
-            - tipsCount: número inteiro aleatório entre 10 e 500
-            - summaryText: Um resumo inicial curto do debate do episódio em português
-
-            Retorne APENAS o JSON bruto, sem nenhuma explicação, formatação em Markdown (como ```json) ou qualquer outro texto adicional.
-        """.trimIndent()
-
-        val request = GeminiRequest(
-            contents = listOf(
-                GeminiContent(
-                    parts = listOf(GeminiPart(text = prompt))
-                )
-            ),
-            generationConfig = GeminiGenerationConfig(temperature = 0.7f),
-            systemInstruction = GeminiContent(
-                parts = listOf(GeminiPart(text = "Você é um gerador de dados JSON especializado e rigoroso."))
-            )
-        )
-
-        val modelsToTry = listOf(
-            "gemini-2.5-flash",
-            "gemini-1.5-flash",
-            "gemini-2.0-flash",
-            "gemini-3.5-flash"
-        )
-
-        for (model in modelsToTry) {
-            try {
-                val response = apiService.generateContent(model, apiKey, request)
-                val text = response.candidates?.firstOrNull()?.content?.parts?.firstOrNull()?.text
-                if (!text.isNullOrBlank()) {
-                    val cleanedJson = text.substringAfter("[").substringBeforeLast("]")
-                    val jsonArray = JSONArray("[$cleanedJson]")
-                    val parsedList = mutableListOf<PodcastEpisode>()
-                    for (i in 0 until jsonArray.length()) {
-                        val obj = jsonArray.getJSONObject(i)
-                        parsedList.add(
-                            PodcastEpisode(
-                                id = obj.optString("id", "ai_gen_$i"),
-                                title = obj.optString("title"),
-                                description = obj.optString("description"),
-                                creatorName = obj.optString("creatorName"),
-                                creatorAvatar = obj.optString("creatorAvatar", "https://images.unsplash.com/photo-1516280440614-37939bbacd6a?auto=format&fit=crop&w=150&q=80"),
-                                topic = obj.optString("topic"),
-                                audioUrl = obj.optString("audioUrl", "https://traffic.libsyn.com/secure/tedtalksdaily/EricTopol_2023.mp3"),
-                                cutStartMs = 0L,
-                                cutEndMs = 14400000L,
-                                fullDuration = obj.optString("fullDuration", "20:00"),
-                                cutDuration = "Completo",
-                                youtubeUrl = "",
-                                likesCount = obj.optInt("likesCount", 12000),
-                                sharesCount = obj.optInt("sharesCount", 3400),
-                                tipsCount = obj.optInt("tipsCount", 88),
-                                summaryText = obj.optString("summaryText")
-                            )
-                        )
-                    }
-                    if (parsedList.size >= 7) {
-                        return@withContext parsedList
-                    }
-                }
-            } catch (e: Exception) {
-                e.printStackTrace()
-            }
-        }
-
-        getLocalFallbackSeedEpisodes()
-    }
-
-    fun getLocalFallbackSeedEpisodes(): List<PodcastEpisode> {
-        return listOf(
-            PodcastEpisode(
-                id = "real_br_tech_1",
-                title = "NerdCast #900: Inteligência Artificial e a Fronteira do Conhecimento",
-                description = "Destrinchamos os avanços recentes das IAs generativas, LLMs, o impacto no mercado de trabalho e o futuro da programação e criatividade.",
-                creatorName = "Jovem Nerd",
-                creatorAvatar = "https://images.unsplash.com/photo-1516280440614-37939bbacd6a?auto=format&fit=crop&w=150&q=80",
-                topic = "Tecnologia",
-                audioUrl = "https://traffic.libsyn.com/secure/tedtalksdaily/EricTopol_2023.mp3",
-                cutStartMs = 0L,
-                cutEndMs = 14400000L,
-                fullDuration = "15:20",
-                cutDuration = "Completo",
-                youtubeUrl = "",
-                likesCount = 24500,
-                sharesCount = 5800,
-                tipsCount = 124,
-                summaryText = "O episódio aborda como os novos modelos de linguagem estão transformando o desenvolvimento de software e a criação de conteúdo, destacando as habilidades necessárias para o profissional do futuro."
-            ),
-            PodcastEpisode(
-                id = "real_br_tech_2",
-                title = "Hipsters #350: Arquitetura de Software Moderna e Cloud Native",
-                description = "Uma discussão aprofundada sobre microserviços, design patterns, escalabilidade de microsserviços e o uso eficiente de provedores de nuvem.",
-                creatorName = "Alura - Hipsters Ponto Tech",
-                creatorAvatar = "https://images.unsplash.com/photo-1507679799987-c73779587ccf?auto=format&fit=crop&w=150&q=80",
-                topic = "Tecnologia",
-                audioUrl = "https://traffic.libsyn.com/secure/astronomycast/Astro680.mp3",
-                cutStartMs = 0L,
-                cutEndMs = 14400000L,
-                fullDuration = "25:30",
-                cutDuration = "Completo",
-                youtubeUrl = "",
-                likesCount = 12400,
-                sharesCount = 3100,
-                tipsCount = 89,
-                summaryText = "O debate foca nos desafios de manter sistemas resilientes na nuvem, explicando arquiteturas orientadas a eventos e as melhores práticas de monitoramento e observabilidade."
-            ),
-            PodcastEpisode(
-                id = "real_br_prod_1",
-                title = "Braincast #500: O Mito da Produtividade Tóxica e Equilíbrio",
-                description = "Debatemos a cobrança por performance constante na era digital, o burnout, e como podemos construir rotinas verdadeiramente saudáveis.",
-                creatorName = "B9 - Braincast",
-                creatorAvatar = "https://images.unsplash.com/photo-1518156677180-95a2893f3e9f?auto=format&fit=crop&w=150&q=80",
-                topic = "Produtividade",
-                audioUrl = "https://traffic.libsyn.com/secure/tedtalksdaily/EricTopol_2023.mp3",
-                cutStartMs = 0L,
-                cutEndMs = 14400000L,
-                fullDuration = "18:45",
-                cutDuration = "Completo",
-                youtubeUrl = "",
-                likesCount = 15600,
-                sharesCount = 4200,
-                tipsCount = 112,
-                summaryText = "Análise crítica sobre a cultura do hustle e como estabelecer limites saudáveis entre o trabalho e a vida pessoal utilizando técnicas de gestão de atenção."
-            ),
-            PodcastEpisode(
-                id = "real_br_prod_2",
-                title = "Mamilos #400: Foco, Atenção e Saúde Mental na Era das Notificações",
-                description = "Uma conversa empática e baseada em dados sobre como recuperar nossa capacidade de concentração num mundo projetado para nos distrair a cada segundo.",
-                creatorName = "Mamilos",
-                creatorAvatar = "https://images.unsplash.com/photo-1576086213369-97a306dca665?auto=format&fit=crop&w=150&q=80",
-                topic = "Produtividade",
-                audioUrl = "https://traffic.libsyn.com/secure/sciencefriday/scifri20231110-marine-mammals.mp3",
-                cutStartMs = 0L,
-                cutEndMs = 14400000L,
-                fullDuration = "22:15",
-                cutDuration = "Completo",
-                youtubeUrl = "",
-                likesCount = 28900,
-                sharesCount = 8400,
-                tipsCount = 312,
-                summaryText = "A discussão traz orientações práticas de psicólogos para gerenciar a ansiedade tecnológica e estruturar blocos de trabalho focado (deep work)."
-            ),
-            PodcastEpisode(
-                id = "real_br_science_1",
-                title = "SciCast #580: Astronomia Moderna e Exoplanetas habitáveis",
-                description = "Viaje conosco pelas descobertas de novos planetas fora do sistema solar, telescópios espaciais James Webb e as chances de vida fora da Terra.",
-                creatorName = "Portal Deviante - SciCast",
-                creatorAvatar = "https://images.unsplash.com/photo-1506318137071-a8e063b4bec0?auto=format&fit=crop&w=150&q=80",
-                topic = "Ciência",
-                audioUrl = "https://traffic.libsyn.com/secure/astronomycast/Astro680.mp3",
-                cutStartMs = 0L,
-                cutEndMs = 14400000L,
-                fullDuration = "25:30",
-                cutDuration = "Completo",
-                youtubeUrl = "",
-                likesCount = 34500,
-                sharesCount = 9200,
-                tipsCount = 425,
-                summaryText = "O episódio aborda as assinaturas químicas detectadas em atmosferas de exoplanetas, os métodos de trânsito estelar para detectar corpos celestes e a busca por bioassinaturas."
-            ),
-            PodcastEpisode(
-                id = "real_br_biz_1",
-                title = "ResumoCast: Hábitos Atômicos e o Poder da Mudança Incremental",
-                description = "Análise e debate sobre o best-seller mundial. Como pequenas melhorias diárias de 1% geram resultados gigantescos nos seus negócios e vida pessoal.",
-                creatorName = "ResumoCast",
-                creatorAvatar = "https://images.unsplash.com/photo-1507679799987-c73779587ccf?auto=format&fit=crop&w=150&q=80",
-                topic = "Negócios",
-                audioUrl = "https://traffic.libsyn.com/secure/sciencefriday/scifri20231110-marine-mammals.mp3",
-                cutStartMs = 0L,
-                cutEndMs = 14400000L,
-                fullDuration = "18:45",
-                cutDuration = "Completo",
-                youtubeUrl = "",
-                likesCount = 19200,
-                sharesCount = 5200,
-                tipsCount = 140,
-                summaryText = "O resumo detalha o conceito de ciclo de feedback do hábito (deixa, desejo, resposta, recompensa) e como projetar o ambiente para facilitar hábitos positivos."
-            ),
-            PodcastEpisode(
-                id = "real_br_edu_1",
-                title = "TED Talks: Criatividade e a Educação no Século XXI",
-                description = "Ideias que valem a pena ser compartilhadas sobre como redefinir as escolas para incentivar o pensamento crítico, a arte e o aprendizado contínuo.",
-                creatorName = "TED Talks Daily",
-                creatorAvatar = "https://images.unsplash.com/photo-1495020689067-958852a6565d?auto=format&fit=crop&w=150&q=80",
-                topic = "Educação",
-                audioUrl = "https://traffic.libsyn.com/secure/tedtalksdaily/EricTopol_2023.mp3",
-                cutStartMs = 0L,
-                cutEndMs = 14400000L,
-                fullDuration = "15:20",
-                cutDuration = "Completo",
-                youtubeUrl = "",
-                likesCount = 42000,
-                sharesCount = 12500,
-                tipsCount = 560,
-                summaryText = "Uma palestra inspiradora sobre os métodos de ensino ativos, aprendizagem colaborativa e a necessidade de valorizar talentos individuais e diversos."
-            ),
-            PodcastEpisode(
-                id = "real_br_saude_1",
-                title = "Saúde & Mente #120: Medicina Integrativa, Sono e Qualidade de Vida",
-                description = "Um guia completo com médicos e psicólogos sobre como cultivar hábitos saudáveis, melhorar o sono, combater o estresse e promover o bem-estar físico e mental.",
-                creatorName = "Dr. Drauzio Varella & PodHealth",
-                creatorAvatar = "https://images.unsplash.com/photo-1505751172876-fa1923c5c528?auto=format&fit=crop&w=150&q=80",
-                topic = "Saúde",
-                language = "Português",
-                audioUrl = "https://traffic.libsyn.com/secure/tedtalksdaily/EricTopol_2023.mp3",
-                cutStartMs = 0L,
-                cutEndMs = 14400000L,
-                fullDuration = "24:10",
-                cutDuration = "Completo",
-                youtubeUrl = "",
-                likesCount = 31200,
-                sharesCount = 7800,
-                tipsCount = 290,
-                summaryText = "Principais recomendações médicas para prevenção de doenças corporais e mentais, hábitos de sono reparador e nutrição equilibrada."
-            ),
-            PodcastEpisode(
-                id = "real_en_tech_1",
-                title = "Lex Fridman Podcast #400: AI, Robotics, Physics & Future of Intelligence",
-                description = "Deep conversation with leading scientists on artificial intelligence, neural networks, quantum computing and the future of human discovery.",
-                creatorName = "Lex Fridman",
-                creatorAvatar = "https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=150&q=80",
-                topic = "Tecnologia",
-                language = "Inglês",
-                audioUrl = "https://traffic.libsyn.com/secure/astronomycast/Astro680.mp3",
-                cutStartMs = 0L,
-                cutEndMs = 14400000L,
-                fullDuration = "48:00",
-                cutDuration = "Completo",
-                youtubeUrl = "",
-                likesCount = 58200,
-                sharesCount = 19400,
-                tipsCount = 820,
-                summaryText = "Exploring deep learning architectures, consciousness, and the societal impact of artificial general intelligence."
-            ),
-            PodcastEpisode(
-                id = "real_en_science_1",
-                title = "Science Friday: Exploring Marine Biology & Astrophysics Discoveries",
-                description = "Weekly breakdown of fascinating scientific research, ocean exploration, space missions, and climate technology.",
-                creatorName = "Science Friday",
-                creatorAvatar = "https://images.unsplash.com/photo-1507679799987-c73779587ccf?auto=format&fit=crop&w=150&q=80",
-                topic = "Ciência",
-                language = "Inglês",
-                audioUrl = "https://traffic.libsyn.com/secure/sciencefriday/scifri20231110-marine-mammals.mp3",
-                cutStartMs = 0L,
-                cutEndMs = 14400000L,
-                fullDuration = "29:15",
-                cutDuration = "Completo",
-                youtubeUrl = "",
-                likesCount = 27400,
-                sharesCount = 6300,
-                tipsCount = 190,
-                summaryText = "Insights into modern oceanography, satellite telemetry, and recent astrophysics breakthroughs."
-            ),
-            PodcastEpisode(
-                id = "real_en_health_1",
-                title = "Huberman Lab: Science of Focus, Neuroscience & Physical Performance",
-                description = "Evidence-based protocols for optimizing brain function, alertness, metabolic health, and stress resilience.",
-                creatorName = "Huberman Lab",
-                creatorAvatar = "https://images.unsplash.com/photo-1500648767791-00dcc994a43e?auto=format&fit=crop&w=150&q=80",
-                topic = "Saúde",
-                language = "Inglês",
-                audioUrl = "https://traffic.libsyn.com/secure/tedtalksdaily/EricTopol_2023.mp3",
-                cutStartMs = 0L,
-                cutEndMs = 14400000L,
-                fullDuration = "42:30",
-                cutDuration = "Completo",
-                youtubeUrl = "",
-                likesCount = 64100,
-                sharesCount = 22100,
-                tipsCount = 940,
-                summaryText = "Neurobiological tools to boost daily focus, optimize circadian rhythms, and manage dopamine levels effectively."
-            ),
-            PodcastEpisode(
-                id = "real_fr_culture_1",
-                title = "Choses à Savoir: Histoires, Culture Générale et Grandes Inventions",
-                description = "Un podcast captivant pour enrichir sa culture générale au quotidien à travers des récits historiques fascinants.",
-                creatorName = "Choses à Savoir",
-                creatorAvatar = "https://images.unsplash.com/photo-1502602898657-3e91760cbb34?auto=format&fit=crop&w=150&q=80",
-                topic = "Cultura",
-                language = "Francês",
-                audioUrl = "https://traffic.libsyn.com/secure/astronomycast/Astro680.mp3",
-                cutStartMs = 0L,
-                cutEndMs = 14400000L,
-                fullDuration = "18:20",
-                cutDuration = "Completo",
-                youtubeUrl = "",
-                likesCount = 19400,
-                sharesCount = 4800,
-                tipsCount = 160,
-                summaryText = "Découvrez les origines méconnues des grandes inventions et faits historiques marquants de l'Europe."
-            ),
-            PodcastEpisode(
-                id = "real_fr_news_1",
-                title = "RFI Grand Reportage: Regards sur la Société et l'Actualité Mondiale",
-                description = "Les reporters de RFI enquêtent sur le terrain à travers le monde pour analyser les grands enjeux géopolitiques.",
-                creatorName = "Radio France Internationale (RFI)",
-                creatorAvatar = "https://images.unsplash.com/photo-1585829365295-ab7cd400c167?auto=format&fit=crop&w=150&q=80",
-                topic = "Notícias",
-                language = "Francês",
-                audioUrl = "https://traffic.libsyn.com/secure/sciencefriday/scifri20231110-marine-mammals.mp3",
-                cutStartMs = 0L,
-                cutEndMs = 14400000L,
-                fullDuration = "26:40",
-                cutDuration = "Completo",
-                youtubeUrl = "",
-                likesCount = 22100,
-                sharesCount = 5900,
-                tipsCount = 210,
-                summaryText = "Analyses approfondies des transformations économiques, écologiques et sociales contemporaines."
-            ),
-            PodcastEpisode(
-                id = "real_es_news_1",
-                title = "Radio Ambulante: Historias Latinoamericanas y Crónicas Sonoras",
-                description = "Relatos fascinantes en español que retratan la diversidad, innovación y cultura de América Latina y España.",
-                creatorName = "Radio Ambulante / NPR",
-                creatorAvatar = "https://images.unsplash.com/photo-1517841905240-472988babdf9?auto=format&fit=crop&w=150&q=80",
-                topic = "Notícias",
-                language = "Espanhol",
-                audioUrl = "https://traffic.libsyn.com/secure/tedtalksdaily/EricTopol_2023.mp3",
-                cutStartMs = 0L,
-                cutEndMs = 14400000L,
-                fullDuration = "31:15",
-                cutDuration = "Completo",
-                youtubeUrl = "",
-                likesCount = 33800,
-                sharesCount = 9400,
-                tipsCount = 380,
-                summaryText = "Crónicas periodísticas narradas con rigor sobre personas y movimientos sociales en el mundo hispanohablante."
-            ),
-            PodcastEpisode(
-                id = "real_pt_news_1",
-                title = "Popcasts Renascença / SIC: Análise da Atualidade em Portugal",
-                description = "Debate dinâmico com jornalistas sobre a política, economia e cultura contemporânea portuguesa.",
-                creatorName = "Rádio Renascença / SIC (PT)",
-                creatorAvatar = "https://images.unsplash.com/photo-1585829365295-ab7cd400c167?auto=format&fit=crop&w=150&q=80",
-                topic = "Notícias",
-                audioUrl = "https://traffic.libsyn.com/secure/tedtalksdaily/EricTopol_2023.mp3",
-                cutStartMs = 0L,
-                cutEndMs = 14400000L,
-                fullDuration = "28:10",
-                cutDuration = "Completo",
-                youtubeUrl = "",
-                likesCount = 18500,
-                sharesCount = 4200,
-                tipsCount = 130,
-                summaryText = "Resumo dos acontecimentos mais marcantes da semana em Portugal, com comentários analíticos e perspetiva geopolítica."
-            ),
-            PodcastEpisode(
-                id = "real_pt_pregacao_1",
-                title = "Palavra & Esperança: Sermão sobre Fé, Paz e Transformação",
-                description = "Uma pregação profunda sobre espiritualidade, valores bíblicos e consolo em tempos desafiadores.",
-                creatorName = "Sermões & Teologia",
-                creatorAvatar = "https://images.unsplash.com/photo-1519817650390-64a93db51149?auto=format&fit=crop&w=150&q=80",
-                topic = "Pregação",
-                audioUrl = "https://traffic.libsyn.com/secure/astronomycast/Astro680.mp3",
-                cutStartMs = 0L,
-                cutEndMs = 14400000L,
-                fullDuration = "32:00",
-                cutDuration = "Completo",
-                youtubeUrl = "",
-                likesCount = 22100,
-                sharesCount = 6100,
-                tipsCount = 210,
-                summaryText = "Mensagem espiritual focada na renovação interior, fé inabalável e amor ao próximo."
-            ),
-            PodcastEpisode(
-                id = "real_pt_musica_1",
-                title = "Alta Fidelidade: A Evolução da Música Portuguesa e Lusófona",
-                description = "Um passeio sonoro pelas influências musicais do Fado, Bossa Nova, Afrobeat e Pop moderno.",
-                creatorName = "Alta Fidelidade - Música",
-                creatorAvatar = "https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?auto=format&fit=crop&w=150&q=80",
-                topic = "Música",
-                audioUrl = "https://traffic.libsyn.com/secure/sciencefriday/scifri20231110-marine-mammals.mp3",
-                cutStartMs = 0L,
-                cutEndMs = 14400000L,
-                fullDuration = "45:15",
-                cutDuration = "Completo",
-                youtubeUrl = "",
-                likesCount = 15900,
-                sharesCount = 3800,
-                tipsCount = 95,
-                summaryText = "Análise técnica e histórica do impacto dos grandes compositores e artistas no cenário internacional."
-            ),
-            PodcastEpisode(
-                id = "real_pt_sex_1",
-                title = "Mamilos & Transfert: Diálogos Abertos sobre Sexualidade e Afetos",
-                description = "Conversas honestas e sem tabus sobre intimidade, saúde emocional, relacionamentos e autoconhecimento.",
-                creatorName = "Mamilos / Transfert",
-                creatorAvatar = "https://images.unsplash.com/photo-1518156677180-95a2893f3e9f?auto=format&fit=crop&w=150&q=80",
-                topic = "Sexualidade",
-                audioUrl = "https://traffic.libsyn.com/secure/tedtalksdaily/EricTopol_2023.mp3",
-                cutStartMs = 0L,
-                cutEndMs = 14400000L,
-                fullDuration = "35:40",
-                cutDuration = "Completo",
-                youtubeUrl = "",
-                likesCount = 29400,
-                sharesCount = 8900,
-                tipsCount = 310,
-                summaryText = "Discussão desmistificadora acompanhada por especialistas em psicologia e saúde reprodutiva."
-            )
-        )
     }
 }

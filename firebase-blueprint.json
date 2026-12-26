@@ -1,0 +1,145 @@
+{
+  "entities": {
+    "UserBackup": {
+      "title": "UserBackup",
+      "description": "Cloud backup of user podcast subscriptions, playback state, folders, playlists, preferences, and listening statistics.",
+      "type": "object",
+      "properties": {
+        "subscribedPodcastIds": { "type": "array", "description": "List of subscribed podcast feed URLs." },
+        "subscribedChannels": { "type": "array", "description": "Subscribed channel metadata summaries." },
+        "playlistIds": { "type": "array", "description": "List of playlist IDs." },
+        "episodeProgress": { "type": "object", "description": "Map of episode ID to playback position in ms." },
+        "likedEpisodeIds": { "type": "array", "description": "List of liked episode IDs." },
+        "savedEpisodeIds": { "type": "array", "description": "List of saved episode IDs." },
+        "historyEpisodeIds": { "type": "array", "description": "List of listening history episode IDs." },
+        "lastUpdated": { "type": "integer", "description": "Epoch milliseconds timestamp of last state update." },
+        "themePreference": { "type": "string", "description": "Optional selected app theme name." },
+        "lastTabRoute": { "type": "string", "description": "Optional last visited bottom navigation tab." },
+        "activeEpisodeId": { "type": "string", "description": "Optional currently active episode ID." },
+        "lastPlaybackPositionMs": { "type": "integer", "description": "Optional last playback position in ms." },
+        "queue": { "type": "array", "description": "Queued episode IDs." },
+        "selectedTopic": { "type": "string", "description": "Optional selected discovery topic." },
+        "playbackSpeed": { "type": "number", "description": "Playback speed multiplier." },
+        "skipIntroMs": { "type": "integer", "description": "Intro skip duration in ms." },
+        "skipOutroMs": { "type": "integer", "description": "Outro skip duration in ms." },
+        "autoPlayNext": { "type": "boolean", "description": "Whether to auto-play next episode." },
+        "completedEpisodeIds": { "type": "array", "description": "Completed episode IDs." },
+        "downloadedEpisodeIds": { "type": "array", "description": "Downloaded episode IDs." },
+        "bookmarks": { "type": "array", "description": "Saved timestamp bookmarks." },
+        "listeningStats": { "type": "object", "description": "Aggregated listening statistics." },
+        "likedShowIds": { "type": "array", "description": "Liked show IDs." },
+        "blacklistedShowIds": { "type": "array", "description": "Muted/blacklisted show IDs." },
+        "followedCreatorIds": { "type": "array", "description": "Followed creator IDs." },
+        "sharedEpisodeIds": { "type": "array", "description": "Shared episode IDs." },
+        "userBehaviorProfile": { "type": "object", "description": "Personalization weights and behavior counters." },
+        "creationDate": { "type": "integer", "description": "Backup creation epoch ms." },
+        "smartFolders": { "type": "array", "description": "User smart folders." },
+        "smartFolderCrossRefs": { "type": "array", "description": "Smart folder to podcast cross-references." },
+        "collectionFolders": { "type": "array", "description": "User collection folders." },
+        "streakDays": { "type": "integer", "description": "Consecutive listening days." },
+        "lastStreakDateMs": { "type": "integer", "description": "Last streak update epoch ms." },
+        "lastDeviceId": { "type": "string", "description": "Persistent identifier of the device that last synced playback." },
+        "lastDeviceName": { "type": "string", "description": "Human-readable name of the source device." },
+        "activePlaybackUpdatedAt": { "type": "integer", "description": "Epoch milliseconds when active playback state was last updated." },
+        "activeEpisodeSnapshot": { "type": "object", "description": "Compact metadata snapshot of the active episode for cross-device handoff." }
+      },
+      "required": ["lastUpdated"]
+    },
+    "PodcastRating": {
+      "title": "PodcastRating",
+      "description": "User rating for a podcast channel (1-5 stars).",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Authenticated user UID." },
+        "podcastId": { "type": "string", "description": "Sanitized canonical podcast ID." },
+        "rating": { "type": "integer", "description": "Star rating from 1 to 5." },
+        "timestamp": { "type": "integer", "description": "Optional client epoch ms timestamp." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp written with FieldValue.serverTimestamp()." }
+      },
+      "required": ["userId", "podcastId", "rating", "updatedAt"]
+    },
+    "AppConfig": {
+      "title": "AppConfig",
+      "description": "Read-only remote endpoint overrides for authenticated clients.",
+      "type": "object",
+      "properties": {
+        "apple_itunes_base_url": { "type": "string" },
+        "gemini_base_url": { "type": "string" },
+        "youtube_search_url": { "type": "string" },
+        "cobalt_api_url": { "type": "string" }
+      }
+    },
+    "LiveRoomDoc": {
+      "title": "LiveRoomDoc",
+      "description": "Real-time shared audio listening room hosted by an authenticated user.",
+      "type": "object",
+      "properties": {
+        "hostId": { "type": "string" },
+        "hostName": { "type": "string" },
+        "title": { "type": "string" },
+        "category": { "type": "string" },
+        "status": { "type": "string", "enum": ["LIVE", "ENDED"] },
+        "contentType": { "type": "string", "enum": ["radio", "podcast", "voice"] },
+        "currentContentUrl": { "type": "string" },
+        "viewerCount": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["hostId", "hostName", "title", "category", "status", "contentType", "viewerCount", "createdAt", "updatedAt"]
+    },
+    "LiveParticipantDoc": {
+      "title": "LiveParticipantDoc",
+      "description": "Participant state inside a live audio listening room.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "displayName": { "type": "string" },
+        "avatarUrl": { "type": "string" },
+        "role": { "type": "string", "enum": ["HOST", "SPEAKER", "LISTENER"] },
+        "handRaised": { "type": "boolean" },
+        "muted": { "type": "boolean" },
+        "joinedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "displayName", "role", "handRaised", "muted", "joinedAt"]
+    },
+    "LiveMessageDoc": {
+      "title": "LiveMessageDoc",
+      "description": "Real-time chat message in a live audio room.",
+      "type": "object",
+      "properties": {
+        "senderId": { "type": "string" },
+        "senderName": { "type": "string" },
+        "message": { "type": "string" },
+        "systemMsg": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["senderId", "senderName", "message", "systemMsg", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserBackup" },
+      "description": "Per-user cloud backup document containing subscriptions, progress, playlists, folders, and preferences."
+    },
+    "/podcasts/{podcastId}/ratings/{userId}": {
+      "schema": { "$ref": "#/entities/PodcastRating" },
+      "description": "Per-user star rating document scoped under a sanitized podcast ID."
+    },
+    "/app_config/{configId}": {
+      "schema": { "$ref": "#/entities/AppConfig" },
+      "description": "Targeted single-document remote endpoint overrides (endpoints, discovery_config)."
+    },
+    "/live_rooms/{roomId}": {
+      "schema": { "$ref": "#/entities/LiveRoomDoc" },
+      "description": "Active and ended shared listening rooms."
+    },
+    "/live_rooms/{roomId}/participants/{userId}": {
+      "schema": { "$ref": "#/entities/LiveParticipantDoc" },
+      "description": "Live room participants keyed by authenticated UID."
+    },
+    "/live_rooms/{roomId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/LiveMessageDoc" },
+      "description": "Live room chat messages."
+    }
+  }
+}

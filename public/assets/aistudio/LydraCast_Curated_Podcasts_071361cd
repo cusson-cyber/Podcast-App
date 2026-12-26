@@ -1,0 +1,51 @@
+id,categoryKey,categoryName,podcastName,author,sectionPlacement,rssUrl
+1,negocios,Negócios & Empreendedorismo,Background Check Radio,Background Check Radio Team,destaques,https://media.rss.com/backgroundcheckradio/feed.xml
+2,negocios,Negócios & Empreendedorismo,Jornal de Negócios Podcast,Rede Negócios PT,top_charts,https://podcast.jornaldenegocios.pt/feed.xml
+3,negocios,Negócios & Empreendedorismo,ECO Economia Online,ECO Media,destaques_locais,https://eco.sapo.pt/feed/podcast
+4,negocios,Negócios & Empreendedorismo,Dinheiro Vivo,Global Media Group,novos_notaveis,https://www.dinheirovivo.pt/podcast/rss
+5,negocios,Negócios & Empreendedorismo,Entrepreneurial Thought Leaders,Stanford eCorner,curadoria,https://www.stanford.edu/corner/podcast/rss
+6,negocios,Negócios & Empreendedorismo,Freakonomics Radio,Stephen J. Dubner,top_charts,https://feeds.simplecast.com/rss/freakonomics
+7,negocios,Negócios & Empreendedorismo,HBS Cold Call,Harvard Business School,novos_notaveis,https://feeds.megaphone.fm/HBS5974052317
+8,negocios,Negócios & Empreendedorismo,Masters of Scale,Hoffman Reid,top_charts,https://feeds.megaphone.fm/mastersofscale
+9,noticias,Notícias e actualidades,Antena 1 Notícias,RTP Rádios,top_charts,https://radios.rtp.pt/antena1.mp3
+10,noticias,Notícias e actualidades,Expresso Diário,Grupo Impresa,destaques,https://rss.expresso.pt/diario.xml
+11,noticias,Notícias e actualidades,Observador Noticiário,Jornal Observador,destaques_locais,https://observador.pt/feed/podcast/noticiario
+12,noticias,Notícias e actualidades,Publico Podcast,Jornal Público,novos_notaveis,https://www.publico.pt/api/podcast
+13,noticias,Notícias e actualidades,RTP Notícias Hora a Hora,RTP,top_charts,https://media.rtp.pt/noticias/rss
+14,noticias,Notícias e actualidades,CNN Portugal Podcast,Media Capital,destaques,https://cnnportugal.iol.pt/podcast/rss
+15,noticias,Notícias e actualidades,SIC Notícias Podcast,Grupo Impresa,curadoria,https://sicnoticias.pt/podcast/rss
+16,noticias,Notícias e actualidades,BBC Global News Podcast,BBC World Service,top_charts,https://podcasts.files.bbci.co.uk/p02nq0gn.rss
+17,noticias,Notícias e actualidades,NPR Hourly News,NPR,destaques,https://feeds.npr.org/500005/podcast.xml
+18,noticias,Notícias e actualidades,The Daily,The New York Times,top_charts,https://feeds.simplecast.com/54nAGwVW
+19,noticias,Notícias e actualidades,Renascença Notícias,RR Multimédia,destaques_locais,https://rr.sapo.pt/podcast/rss
+20,tecnologia,Tecnologia & Inovação,Tech Cafe Portugal,Comunidade Tech PT,destaques,https://anchor.fm/s/example-tech/podcast/rss
+21,tecnologia,Tecnologia & Inovação,Dev Paradise,Engenharia de Software AO,novos_notaveis,https://media.rss.com/devparadise/feed.xml
+22,tecnologia,Tecnologia & Inovação,Sistemas Distribuídos & Cloud,Cloud Académico,curadoria,https://anchor.fm/s/distributedsystems/podcast/rss
+23,tecnologia,Tecnologia & Inovação,Corner Geek,Geek Media Group,top_charts,https://anchor.fm/s/cornergeek/podcast/rss
+24,tecnologia,Tecnologia & Inovação,Tecnologia no Feminino,Tech Women Angola,destaques_locais,https://anchor.fm/s/techwomen/podcast/rss
+25,tecnologia,Tecnologia & Inovação,The Vergecast,The Verge,top_charts,https://www.theverge.com/rss/index.xml
+26,tecnologia,Tecnologia & Inovação,Darknet Diaries,Jack Rhysider,destaques,https://feeds.megaphone.fm/darknetdiaries
+27,tecnologia,Tecnologia & Inovação,Lex Fridman Podcast,Lex Fridman,top_charts,https://lexfridman.com/feed/podcast/
+28,tecnologia,Tecnologia & Inovação,TWiT - This Week in Tech,TWiT Net,novos_notaveis,https://feeds.twit.tv/twit.xml
+29,tecnologia,Tecnologia & Inovação,Accidental Tech Podcast,Marco Arment,curadoria,https://atp.fm/rss
+30,tecnologia,Tecnologia & Inovação,Syntax - Web Development,Wes Bos & Scott Tolinski,top_charts,https://syntax.fm/rss
+31,sociedade,cultura e Sociedade,Cultura e Conexão,Instituto Cultural,destaques,https://media.rss.com/cultura/feed.xml
+32,sociedade,cultura e Sociedade,Histórias de Luanda,Rede Cultural AO,destaques_locais,https://anchor.fm/s/historiasluanda/podcast/rss
+33,sociedade,cultura e Sociedade,Conversas com Ciência,Universidade Agostinho Neto,novos_notaveis,https://anchor.fm/s/ciencia/podcast/rss
+34,sociedade,cultura e Sociedade,Radiografia Social,Estudos Sociológicos,curadoria,https://anchor.fm/s/social/podcast/rss
+35,sociedade,cultura e Sociedade,TED Radio Hour,NPR,top_charts,https://feeds.npr.org/510298/podcast.xml
+36,sociedade,cultura e Sociedade,Radiolab,WNYC Studios,top_charts,https://feeds.wnyc.org/radiolab
+37,sociedade,cultura e Sociedade,The Moth,The Moth Radio Hour,destaques,https://feeds.feedburner.com/themothradiohour
+38,sociedade,cultura e Sociedade,Stuff You Should Know,iHeartRadio,top_charts,https://www.omnycontent.com/d/playlist/e73c918e-db83-44f0-9759-a5b40097d9fc/c50c05df-4d69-42b7-bd26-a94f0067ff2d/podcast.rss
+39,sociedade,cultura e Sociedade,Dan Carlin's Hardcore History,Dan Carlin,curadoria,https://www.dancarlin.com/feed/hh.xml
+40,sociedade,cultura e Sociedade,Revisionist History,Malcolm Gladwell,novos_notaveis,https://feeds.megaphone.fm/revisionisthistory
+41,financas,Finanças & Economia,Planet Money,NPR,destaques,https://feeds.npr.org/510289/podcast.xml
+42,financas,Finanças & Economia,The Indicator from Planet Money,NPR,curadoria,https://feeds.npr.org/510325/podcast.xml
+43,financas,Finanças & Economia,Marketplace,Kai Ryssdal,top_charts,https://www.marketplace.org/feed/podcast/marketplace
+44,religiao,Religião & Teologia,Bible in a Year,Ascension,top_charts,https://feeds.fireside.fm/bibleinayear/rss
+45,religiao,Religião & Teologia,Daily Audio Bible,Brian Hardin,curadoria,https://feeds.feedburner.com/dailyaudiobible
+46,educacao,Educação e Aprendizagem,Stuff You Missed in History Class,iHeartPodcasts,novos_notaveis,https://www.omnycontent.com/d/playlist/e73c918e-db83-44f0-9759-a5b40097d9fc/a1d9a2a7-58b9-4822-b26a-a82a0003cb0a/podcast.rss
+47,educacao,Educação e Aprendizagem,In Our Time,BBC Radio 4,curadoria,https://podcasts.files.bbci.co.uk/p01dh5g4.rss
+48,desenvolvimento,Desenvolvimento Pessoal & Produtividade,Huberman Lab,Scicomm Media,top_charts,https://feeds.megaphone.fm/hubermanlab
+49,desenvolvimento,Desenvolvimento Pessoal & Produtividade,The Model Health Show,Shawn Stevenson,novos_notaveis,https://feeds.simplecast.com/L6AOf8Sg
+50,desenvolvimento,Desenvolvimento Pessoal & Produtividade,The Tim Ferriss Show,Tim Ferriss,destaques,https://feeds.simplecast.com/83944747

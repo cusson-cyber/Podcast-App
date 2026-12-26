@@ -1,332 +1,211 @@
 package com.example.data.repository
 
 import android.content.Context
+import android.util.Log
+import com.example.data.UserPreferencesRepository
+import com.example.data.api.ApplePodcastClient
 import com.example.data.api.GeminiClient
-import com.example.data.database.*
+import com.example.data.api.GeminiEpisodeInsightsHelper
+import com.example.data.database.AppDatabase
+import com.example.data.database.CreatorPerformance
+import com.example.data.database.EpisodeDao
+import com.example.data.database.EpisodeEntity
+import com.example.data.database.Playlist
+import com.example.data.database.PodcastChannel
+import com.example.data.database.PodcastEntity
+import com.example.data.database.PodcastEpisode
+import com.example.data.database.RadioStationEntity
+import com.example.data.database.ScheduledRecordingEntity
+import com.example.data.database.UserStats
+import com.example.data.rss.RssParser
+import com.example.data.rss.UrlSanitizer
+import com.example.feature.foryou.FeedInput
+import com.example.feature.foryou.RecommendationEngine
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.firstOrNull
-import kotlinx.coroutines.flow.flow
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
-import org.xmlpull.v1.XmlPullParser
-import org.xmlpull.v1.XmlPullParserFactory
-import java.io.StringReader
-import java.net.URL
-import java.text.SimpleDateFormat
-import java.util.*
 
-class CastRepository(context: Context) {
+class CastRepository(
+    private val context: Context,
+    private val remoteConfigRepository: RemoteConfigRepository = RemoteConfigRepository(context),
+    private val rssParser: RssParser = RssParser()
+) {
     private val db = AppDatabase.getDatabase(context)
     private val episodeDao = db.episodeDao()
+    private val episodeEntityDao = db.episodeEntityDao()
     private val playlistDao = db.playlistDao()
     private val userStatsDao = db.userStatsDao()
     private val creatorPerformanceDao = db.creatorPerformanceDao()
     private val podcastChannelDao = db.podcastChannelDao()
+    private val radioDao = db.radioDao()
+    private val curatedRssRepository = CuratedRssRepository(context)
+
+    fun getSubscribedRadios() = radioDao.getSubscribedRadios()
+    fun getAllRadios() = radioDao.getAllRadios()
+    suspend fun insertRadio(radio: RadioStationEntity) = radioDao.insertRadio(radio)
+    suspend fun updateRadioSubscription(id: String, subscribed: Boolean) = radioDao.updateSubscription(id, subscribed)
+    suspend fun deleteRadio(radio: RadioStationEntity) = radioDao.deleteRadio(radio)
+    suspend fun getRadioCount() = radioDao.getRadioCount()
+
+    fun getPendingRecordings() = radioDao.getPendingRecordings()
+    suspend fun insertScheduledRecording(recording: ScheduledRecordingEntity) = radioDao.insertScheduledRecording(recording)
+    suspend fun markRecordingAsCompleted(id: String) = radioDao.markRecordingAsCompleted(id)
+    suspend fun deleteScheduledRecording(recording: ScheduledRecordingEntity) = radioDao.deleteScheduledRecording(recording)
+
+    private val syncMutex = Mutex()
+    private val repositoryScope = CoroutineScope(
+        SupervisorJob() + Dispatchers.IO + CoroutineExceptionHandler { _, t -> Log.e("CastRepository", "Uncaught coroutine error", t) }
+    )
+    private val prefs = context.getSharedPreferences("castflow_discover_cache", Context.MODE_PRIVATE)
 
     val allEpisodes: Flow<List<PodcastEpisode>> = episodeDao.getAllEpisodes()
+    val favoriteEpisodes: Flow<List<PodcastEpisode>> = episodeDao.getLikedEpisodes()
     val offlineEpisodes: Flow<List<PodcastEpisode>> = episodeDao.getOfflineEpisodes()
+    val downloadedEpisodes: Flow<List<PodcastEpisode>> = episodeDao.getDownloadedEpisodes()
+    val historyEpisodes: Flow<List<PodcastEpisode>> = episodeDao.getHistoryEpisodes()
     val allPlaylists: Flow<List<Playlist>> = playlistDao.getAllPlaylists()
     val userStats: Flow<UserStats?> = userStatsDao.getUserStats()
     val allCreatorMetrics: Flow<List<CreatorPerformance>> = creatorPerformanceDao.getAllCreatorMetrics()
-    val allSubscribedChannels: Flow<List<PodcastChannel>> = podcastChannelDao.getAllSubscribedChannels()
+    val allSubscribedChannels: Flow<List<PodcastChannel>> = podcastChannelDao.getSubscribedChannels()
+    val allChannels: Flow<List<PodcastChannel>> = podcastChannelDao.getAllChannels()
 
-    suspend fun checkAndSeedDatabase() {
-        episodeDao.deleteOldMockEpisodes()
-        // Delete any existing static/pre-defined episodes to start fresh and purely dynamic
-        val allEp = episodeDao.getAllEpisodes().firstOrNull() ?: emptyList()
-        val staticEpisodes = allEp.filter { it.id.startsWith("seed_") || it.id.startsWith("real_br_") || it.id.startsWith("ai_gen_") }
-        if (staticEpisodes.isNotEmpty()) {
-            for (st in staticEpisodes) {
-                episodeDao.deleteEpisode(st)
+    private val _recommendations = MutableStateFlow<List<PodcastEpisode>>(emptyList())
+    val recommendations: Flow<List<PodcastEpisode>> = _recommendations
+
+    init {
+        remoteConfigRepository.getEndpoints()
+            .onEach { endpoints ->
+                ApplePodcastClient.setBaseUrl(endpoints.apple_itunes_base_url)
             }
-        }
-
-        // Seeding exactly 7 fantastic and renowned episodes in Portuguese automatically
-        val freshEpisodes = episodeDao.getAllEpisodes().firstOrNull() ?: emptyList()
-        if (freshEpisodes.size < 7) {
-            val dynamicSeedEpisodes = GeminiClient.generateInitialEpisodes()
-            episodeDao.insertEpisodes(dynamicSeedEpisodes)
-        }
-
-        val userStatsExist = userStatsDao.getUserStats().firstOrNull()
-        if (userStatsExist == null) {
-            userStatsDao.insertOrUpdateUserStats(UserStats())
-        }
-
-        val creatorMetrics = creatorPerformanceDao.getAllCreatorMetrics().firstOrNull()
-        if (creatorMetrics.isNullOrEmpty()) {
-            val seedCreators = listOf(
-                CreatorPerformance("Jovem Nerd", "Jovem Nerd", 2500000, 0.94f, 550, 4500, 125000),
-                CreatorPerformance("Alura", "Alura", 3200000, 0.96f, 850, 6200, 210000),
-                CreatorPerformance("Os Sócios", "Os Sócios", 1800000, 0.91f, 420, 3800, 95000),
-                CreatorPerformance("Mamilos", "Mamilos", 1400000, 0.89f, 310, 2800, 75000)
-            )
-            for (creator in seedCreators) {
-                creatorPerformanceDao.insertCreatorMetrics(creator)
-            }
-        }
-
-        // Asynchronously synchronize database with the live public RSS feeds and Apple Podcasts repository
-        CoroutineScope(Dispatchers.IO).launch {
-            try {
-                syncEpisodesFromPublicRss()
-                syncEpisodesFromApplePodcasts()
-            } catch (e: Exception) {
-                e.printStackTrace()
-            }
-        }
+            .launchIn(repositoryScope)
     }
 
-    suspend fun syncEpisodesFromPublicRss() {
-        data class RssFeedItem(val url: String, val topic: String, val creator: String, val language: String)
-
-        val rssFeeds = listOf(
-            // FONTES DE PORTUGAL (SIC, Rádio Renascença / Popcasts, Observador, RTP, TSF)
-            RssFeedItem("https://rr.pt/rss/podcasts/tag/4150.xml", "Notícias", "Rádio Renascença - Popcasts (PT)", "Português"),
-            RssFeedItem("https://rr.sapo.pt/rss/podcasts", "Notícias", "Rádio Renascença (PT)", "Português"),
-            RssFeedItem("https://observador.pt/podcasts/feed/", "Notícias", "Observador (PT)", "Português"),
-            RssFeedItem("https://feed.podbean.com/sicpodcasts/feed.xml", "Notícias", "SIC Podcasts (PT)", "Português"),
-            RssFeedItem("https://www.rtp.pt/play/podcasts/feed", "Cultura", "RTP Play (PT)", "Português"),
-            RssFeedItem("https://www.tsf.pt/rss/podcasts.xml", "Notícias", "TSF Rádio Notícias (PT)", "Português"),
-            RssFeedItem("https://feed.podbean.com/eorestehistoria/feed.xml", "História", "E o Resto é História - Observador (PT)", "Português"),
-
-            // PREGAÇÃO & ESPIRITUALIDADE & RELIGIÃO
-            RssFeedItem("https://feed.podbean.com/pregacoes/feed.xml", "Pregação", "Pregações & Palavra Viva", "Português"),
-            RssFeedItem("https://feeds.feedburner.com/ipb-pregacoes", "Pregação", "Sermões & Teologia", "Português"),
-
-            // MÚSICA & EXPRESSÃO ARTÍSTICA
-            RssFeedItem("https://feed.podbean.com/altafidelidade/feed.xml", "Música", "Alta Fidelidade - Música", "Português"),
-
-            // SEXUALIDADE & RELAÇÕES & BEM-ESTAR
-            RssFeedItem("https://www.b9.com.br/show/mamilos/feed/", "Sexualidade", "Mamilos", "Português"),
-            RssFeedItem("https://feeds.acast.com/public/shows/transfert", "Sexualidade", "Transfert", "Francês"),
-
-            // PROGRAMAÇÃO, ENGENHARIA E TECNOLOGIA
-            RssFeedItem("https://www.hipsters.tech/feed/podcast/", "Programação", "Hipsters Ponto Tech", "Português"),
-            RssFeedItem("https://feeds.feedburner.com/loopmatinal", "Tecnologia", "Loop Matinal", "Português"),
-            
-            // FILOSOFIA E HUMANIDADES
-            RssFeedItem("https://lexfridman.com/feed/podcast/", "Filosofia", "Lex Fridman Podcast", "Inglês"),
-            RssFeedItem("https://feeds.acast.com/public/shows/chosesasavoir", "Filosofia", "Choses à Savoir", "Francês"),
-
-            // LEITURA, CULTURA E LITERATURA
-            RssFeedItem("https://www.resumocast.com.br/feed/", "Leitura", "ResumoCast", "Português"),
-            RssFeedItem("https://jovemnerd.com.br/feed-nerdcast/", "Cultura", "NerdCast", "Português"),
-
-            // POLÍTICA E GEOPOLÍTICA
-            RssFeedItem("https://feed.podbean.com/xadrezverbal/feed.xml", "Política", "Xadrez Verbal", "Português"),
-            RssFeedItem("https://feeds.simplecast.com/54nAGOUm", "Política", "The Daily NYT", "Inglês"),
-            RssFeedItem("https://www.rfi.fr/fr/podcasts/grand-reportage/podcast", "Geopolítica", "Grand Reportage RFI", "Francês"),
-
-            // NOTÍCIAS E ATUALIDADES
-            RssFeedItem("https://g1.globo.com/podcast/o-assunto/feed/podcast.xml", "Notícias", "O Assunto", "Português"),
-
-            // CIÊNCIA E EDUCAÇÃO
-            RssFeedItem("https://feeds.simplecast.com/EYLGVJgV", "Ciência", "Science Friday", "Inglês"),
-            RssFeedItem("https://astronomycast.libsyn.com/rss", "Astronomia", "Astronomy Cast", "Inglês"),
-            RssFeedItem("https://www.ted.com/talks/rss", "Educação", "TED Talks Daily", "Inglês")
+    suspend fun syncDiscoverData(forceRefresh: Boolean = false) =
+        CastDiscoverSyncHelper.syncDiscoverData(
+            forceRefresh = forceRefresh,
+            syncMutex = syncMutex,
+            prefs = prefs,
+            podcastChannelDao = podcastChannelDao,
+            onSeedFallback = ::seedInitialPodcastData
         )
-        
-        for (item in rssFeeds) {
-            val rssEpisodes = fetchAndParseRssFeed(
-                feedUrl = item.url,
-                topic = item.topic,
-                defaultCreator = item.creator,
-                fallbackImage = "https://images.unsplash.com/photo-1475721027785-f74eccf877e2?auto=format&fit=crop&w=300&q=80",
-                language = item.language
-            )
-            if (rssEpisodes.isNotEmpty()) {
-                episodeDao.insertEpisodes(rssEpisodes)
-            }
+
+    suspend fun fetchPodcastsByCategory(category: String) =
+        CastDiscoverSyncHelper.fetchPodcastsByCategory(
+            category = category,
+            remoteConfigRepository = remoteConfigRepository,
+            rssParser = rssParser,
+            episodeDao = episodeDao
+        )
+
+    suspend fun seedInitialPodcastData() = coroutineScope {
+        try {
+            Log.d("CastRepository", "Starting seeding exclusively from Google Sheets CMS (LydraSheetRepository)...")
+            LydraSheetRepository.getInstance(context).fetchAndSyncSheet(forceRefresh = true)
+        } catch (e: Exception) {
+            Log.e("CastRepository", "Error syncing data from LydraSheetRepository", e)
         }
     }
 
-    private suspend fun fetchAndParseRssFeed(
+    suspend fun checkAndSeedDatabase() = withContext(Dispatchers.IO) {
+        try {
+            LydraSheetRepository.getInstance(context).fetchAndSyncSheet(forceRefresh = false)
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+    }
+
+    suspend fun getPodcastRecommendations(
+        userHistory: String,
+        language: String,
+        category: String? = null
+    ): List<PodcastEpisode> {
+        if (!category.isNullOrBlank() && category != "Todos") {
+            fetchPodcastsByCategory(category)
+        }
+
+        val allEpisodesList = episodeDao.getAllEpisodes().firstOrNull() ?: emptyList()
+        val subbedChannels = podcastChannelDao.getSubscribedChannels().firstOrNull() ?: emptyList()
+        val subbedEpisodes = allEpisodesList.filter { ep -> subbedChannels.any { it.feedUrl == ep.feedUrl } }
+
+        val multiRegionTrending = try {
+            ApplePodcastClient.searchMultiRegion(category ?: "podcast", limitPerRegion = 100)
+        } catch (_: Exception) {
+            emptyList()
+        }
+
+        val feedInput = FeedInput(category = category, language = language)
+        val (recommendations, _) = RecommendationEngine.getRecommendations(
+            input = feedInput,
+            allEpisodes = allEpisodesList,
+            subscribedEpisodes = subbedEpisodes,
+            trendingPodcasts = multiRegionTrending
+        )
+
+        return recommendations.map { rec ->
+            PodcastEpisode(
+                id = rec.id,
+                title = rec.title,
+                description = RecommendationEngine.cleanHtmlAndTruncate(rec.title, 120),
+                creatorName = rec.author,
+                creatorAvatar = rec.imageUrl,
+                topic = rec.category,
+                audioUrl = rec.audio,
+                cutStartMs = 0L,
+                cutEndMs = 600000L,
+                fullDuration = "15:00",
+                fullDurationMs = 900000L,
+                cutDuration = "15:00",
+                youtubeUrl = "",
+                likesCount = 100,
+                sharesCount = 30,
+                tipsCount = 5,
+                summaryText = null
+            )
+        }
+    }
+
+    suspend fun fetchChannelFromRss(feedUrl: String): PodcastChannel? =
+        CastRssSyncHelper.fetchChannelFromRss(feedUrl, rssParser, podcastChannelDao, episodeDao)
+
+    suspend fun syncChannel(channel: PodcastChannel) {
+        val episodes = fetchAndParseRssFeed(
+            feedUrl = channel.feedUrl,
+            topic = channel.category,
+            defaultCreator = channel.title,
+            fallbackImage = channel.imageUrl
+        )
+        insertEpisodes(episodes)
+    }
+
+    suspend fun upsertChannel(channel: PodcastChannel) {
+        podcastChannelDao.upsertChannel(channel)
+    }
+
+    suspend fun fetchAndParseRssFeed(
         feedUrl: String,
         topic: String,
         defaultCreator: String,
         fallbackImage: String,
         language: String = "Português"
-    ): List<PodcastEpisode> {
-        return withContext(Dispatchers.IO) {
-            val episodes = mutableListOf<PodcastEpisode>()
-            try {
-                val url = URL(feedUrl)
-                val connection = url.openConnection() as java.net.HttpURLConnection
-                connection.requestMethod = "GET"
-                connection.connectTimeout = 8000
-                connection.readTimeout = 8000
-                connection.setRequestProperty("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36")
-                
-                if (connection.responseCode == 200) {
-                    val xmlText = connection.inputStream.bufferedReader().use { it.readText() }
-                    
-                    val factory = XmlPullParserFactory.newInstance()
-                    factory.isNamespaceAware = false
-                    val xpp = factory.newPullParser()
-                    xpp.setInput(StringReader(xmlText))
-                    
-                    var eventType = xpp.eventType
-                    var insideItem = false
-                    
-                    var title = ""
-                    var description = ""
-                    var audioUrl = ""
-                    var imageUrl = ""
-                    var durationText = ""
-                    var author = ""
-                    
-                    var feedTitle = defaultCreator
-                    var feedImage = fallbackImage
-                    
-                    while (eventType != XmlPullParser.END_DOCUMENT) {
-                        val name = xpp.name
-                        if (eventType == XmlPullParser.START_TAG) {
-                            if (name.equals("item", ignoreCase = true)) {
-                                insideItem = true
-                                title = ""
-                                description = ""
-                                audioUrl = ""
-                                imageUrl = ""
-                                durationText = ""
-                                author = ""
-                            } else if (name.equals("title", ignoreCase = true)) {
-                                val text = try { xpp.nextText() } catch (ex: Exception) { "" }
-                                if (insideItem) title = text else {
-                                    if (feedTitle == defaultCreator && text.isNotEmpty()) feedTitle = text
-                                }
-                            } else if (name.equals("description", ignoreCase = true) || name.equals("summary", ignoreCase = true)) {
-                                val text = try { xpp.nextText() } catch (ex: Exception) { "" }
-                                if (insideItem) description = text
-                            } else if (name.equals("author", ignoreCase = true)) {
-                                val text = try { xpp.nextText() } catch (ex: Exception) { "" }
-                                if (insideItem) author = text
-                            } else if (name.equals("enclosure", ignoreCase = true)) {
-                                val urlAttr = xpp.getAttributeValue(null, "url")
-                                if (!urlAttr.isNullOrEmpty()) {
-                                    audioUrl = urlAttr
-                                }
-                            } else if (name.equals("duration", ignoreCase = true)) {
-                                val text = try { xpp.nextText() } catch (ex: Exception) { "" }
-                                if (insideItem) durationText = text
-                            } else if (name.equals("image", ignoreCase = true)) {
-                                val hrefAttr = xpp.getAttributeValue(null, "href")
-                                val urlAttr = xpp.getAttributeValue(null, "url")
-                                val finalImg = hrefAttr ?: urlAttr
-                                if (!finalImg.isNullOrEmpty()) {
-                                    if (insideItem) imageUrl = finalImg else feedImage = finalImg
-                                }
-                            }
-                        } else if (eventType == XmlPullParser.END_TAG) {
-                            if (name.equals("item", ignoreCase = true)) {
-                                if (audioUrl.isNotEmpty()) {
-                                    val cleanDesc = description.replace(Regex("<[^>]*>"), "").take(300)
-                                    val finalAuthor = author.ifEmpty { feedTitle }
-                                    val finalImage = imageUrl.ifEmpty { feedImage }
-                                    
-                                    episodes.add(
-                                        PodcastEpisode(
-                                            id = "rss_seed_" + audioUrl.hashCode(),
-                                            title = title.ifEmpty { "Sem Título" },
-                                            description = cleanDesc.ifEmpty { "Sem descrição." },
-                                            creatorName = finalAuthor,
-                                            creatorAvatar = finalImage,
-                                            topic = topic,
-                                            audioUrl = audioUrl,
-                                            cutStartMs = 0L,
-                                            cutEndMs = 14400000L,
-                                            fullDuration = durationText.ifEmpty { "20:00" },
-                                            cutDuration = "Completo",
-                                            youtubeUrl = "",
-                                            likesCount = (1000..50000).random(),
-                                            sharesCount = (100..10000).random(),
-                                            tipsCount = (10..500).random(),
-                                            summaryText = null,
-                                            language = language
-                                        )
-                                    )
-                                }
-                                insideItem = false
-                            }
-                        }
-                        eventType = xpp.next()
-                    }
-                }
-            } catch (e: Exception) {
-                e.printStackTrace()
-            }
-            episodes.take(15)
-        }
-    }
-
-    suspend fun syncEpisodesFromApplePodcasts() {
-        withContext(Dispatchers.IO) {
-            val queries = listOf(
-                Pair("https://itunes.apple.com/search?term=philosophy+filosofia&media=podcast&limit=10", "Inglês"),
-                Pair("https://itunes.apple.com/search?term=engineering+programacao+tecnologia&media=podcast&limit=10", "Português"),
-                Pair("https://itunes.apple.com/search?term=sic+renascenca+observador&country=pt&media=podcast&limit=10", "Português"),
-                Pair("https://itunes.apple.com/search?term=pregacao+religiao+musica&country=br&media=podcast&limit=10", "Português"),
-                Pair("https://itunes.apple.com/search?term=sexualidade+mamilos&country=br&media=podcast&limit=10", "Português"),
-                Pair("https://itunes.apple.com/search?term=science+ciencia&media=podcast&limit=10", "Inglês"),
-                Pair("https://itunes.apple.com/search?term=podcast&country=pt&media=podcast&limit=15", "Português")
-            )
-
-            for ((queryUrl, lang) in queries) {
-                try {
-                    val url = URL(queryUrl)
-                    val connection = url.openConnection() as java.net.HttpURLConnection
-                    connection.requestMethod = "GET"
-                    connection.connectTimeout = 8000
-                    connection.readTimeout = 8000
-                    connection.setRequestProperty("User-Agent", "Mozilla/5.0")
-                    
-                    if (connection.responseCode == 200) {
-                        val jsonText = connection.inputStream.bufferedReader().use { it.readText() }
-                        val jsonObject = org.json.JSONObject(jsonText)
-                        val results = jsonObject.optJSONArray("results") ?: continue
-                        
-                        for (i in 0 until results.length()) {
-                            val result = results.getJSONObject(i)
-                            val feedUrl = result.optString("feedUrl")
-                            val collectionName = result.optString("collectionName")
-                            val primaryGenreName = result.optString("primaryGenreName")
-                            val artworkUrl100 = result.optString("artworkUrl100")
-                            
-                            if (feedUrl.isNotEmpty()) {
-                                val topic = when {
-                                    primaryGenreName.contains("Religion", true) || collectionName.contains("Pregação", true) || collectionName.contains("Sermão", true) -> "Pregação"
-                                    primaryGenreName.contains("Music", true) || collectionName.contains("Música", true) -> "Música"
-                                    collectionName.contains("Sex", true) || collectionName.contains("Mamilos", true) || primaryGenreName.contains("Sexuality", true) -> "Sexualidade"
-                                    primaryGenreName.contains("News", true) || primaryGenreName.contains("Politics", true) -> "Notícias"
-                                    primaryGenreName.contains("Technology", true) || primaryGenreName.contains("Tech", true) -> "Tecnologia"
-                                    primaryGenreName.contains("Business", true) -> "Negócios"
-                                    primaryGenreName.contains("Science", true) -> "Ciência"
-                                    primaryGenreName.contains("Education", true) -> "Educação"
-                                    primaryGenreName.contains("Society", true) || primaryGenreName.contains("Culture", true) -> "Cultura"
-                                    else -> "Geral"
-                                }
-                                
-                                val rssEpisodes = fetchAndParseRssFeed(
-                                    feedUrl = feedUrl,
-                                    topic = topic,
-                                    defaultCreator = collectionName,
-                                    fallbackImage = artworkUrl100.ifEmpty { "https://images.unsplash.com/photo-1475721027785-f74eccf877e2?auto=format&fit=crop&w=300&q=80" },
-                                    language = lang
-                                )
-                                if (rssEpisodes.isNotEmpty()) {
-                                    episodeDao.insertEpisodes(rssEpisodes)
-                                }
-                            }
-                        }
-                    }
-                } catch (e: Exception) {
-                    e.printStackTrace()
-                }
-            }
-        }
-    }
+    ): List<PodcastEpisode> = CastRssSyncHelper.fetchAndParseRssFeed(
+        rssParser = rssParser,
+        feedUrl = feedUrl,
+        topic = topic,
+        defaultCreator = defaultCreator,
+        fallbackImage = fallbackImage,
+        language = language
+    )
 
     suspend fun toggleLikeEpisode(id: String) {
         val episode = episodeDao.getEpisodeById(id) ?: return
@@ -337,62 +216,65 @@ class CastRepository(context: Context) {
 
     suspend fun toggleDownloadEpisode(id: String) {
         val episode = episodeDao.getEpisodeById(id) ?: return
-        val newSaved = !episode.isSavedForOffline
-        episodeDao.insertEpisode(episode.copy(isSavedForOffline = newSaved, isDownloaded = newSaved))
+        val dm = DownloadManager(context.applicationContext)
+        val syncRepo = CloudSyncRepository.getInstance(context.applicationContext)
+        val userPrefs = UserPreferencesRepository(context.applicationContext)
+        if (dm.isDownloaded(episode)) {
+            dm.deleteDownload(episode)
+            syncRepo.syncDownloadedEpisode(id, false)
+        } else {
+            val wifiOnly = userPrefs.downloadWifiOnlyFlow.first()
+            val ok = dm.downloadEpisode(episode, wifiOnly = wifiOnly)
+            if (ok) syncRepo.syncDownloadedEpisode(id, true)
+        }
     }
 
-    suspend fun generateAndSaveAISummary(episode: PodcastEpisode) {
+    suspend fun generateAndSaveAISummary(
+        episode: PodcastEpisode,
+        forceRefresh: Boolean = false,
+        transcriptSnippet: String? = null
+    ): String {
         val existing = episodeDao.getEpisodeById(episode.id)
-        if (existing == null) {
-            episodeDao.insertEpisode(episode)
-        } else if (existing.summaryText != null) {
-            return // Already summarized
+        val existingSummary = existing?.summaryText
+        val canReuseExisting = !forceRefresh &&
+            !existingSummary.isNullOrBlank() &&
+            (!GeminiClient.isAiReady() || !GeminiEpisodeInsightsHelper.isLocalOrPlaceholderSummary(existingSummary))
+        if (canReuseExisting && existingSummary != null) {
+            return existingSummary
         }
-        
-        val summary = GeminiClient.generatePodcastSummary(
-            title = episode.title,
-            description = episode.description,
-            topic = episode.topic
+        if (existing == null) episodeDao.insertEpisode(episode)
+
+        val summary = GeminiEpisodeInsightsHelper.generateRichEpisodeSummary(
+            episode = existing ?: episode,
+            transcriptSnippet = transcriptSnippet
         )
         episodeDao.updateSummary(episode.id, summary)
+        return summary
     }
 
     suspend fun createPlaylist(name: String, theme: String, episodeIds: List<String>) {
-        val playlist = Playlist(
-            name = name,
-            theme = theme,
-            episodeIds = episodeIds.joinToString(",")
-        )
-        playlistDao.insertPlaylist(playlist)
+        playlistDao.insertPlaylist(Playlist(name = name, theme = theme, episodeIds = episodeIds.joinToString(",")))
     }
 
-    suspend fun deletePlaylist(playlist: Playlist) {
-        playlistDao.deletePlaylist(playlist)
-    }
+    suspend fun deletePlaylist(playlist: Playlist) = playlistDao.deletePlaylist(playlist)
 
     suspend fun tipCreator(creatorName: String, coinAmount: Int): Boolean {
         val currentUserStats = userStatsDao.getUserStats().firstOrNull() ?: return false
-        if (currentUserStats.balanceTips < coinAmount) return false // Insufficient funds
+        if (currentUserStats.balanceTips < coinAmount) return false
 
-        // Deduct from User stats
         userStatsDao.insertOrUpdateUserStats(
             currentUserStats.copy(
                 balanceTips = currentUserStats.balanceTips - coinAmount,
-                totalPoints = currentUserStats.totalPoints + (coinAmount * 2) // earn points for tipping!
+                totalPoints = currentUserStats.totalPoints + (coinAmount * 2)
             )
         )
 
-        // Add to Creator's metrics
-        val creatorMetrics = creatorPerformanceDao.getAllCreatorMetrics().firstOrNull()
-        val matchCreator = creatorMetrics?.find { it.creatorName == creatorName }
+        val matchCreator = creatorPerformanceDao.getAllCreatorMetrics().firstOrNull()?.find { it.creatorName == creatorName }
         if (matchCreator != null) {
             creatorPerformanceDao.insertCreatorMetrics(
-                matchCreator.copy(
-                    totalEarnedTips = matchCreator.totalEarnedTips + coinAmount
-                )
+                matchCreator.copy(totalEarnedTips = matchCreator.totalEarnedTips + coinAmount)
             )
         }
-
         return true
     }
 
@@ -401,7 +283,6 @@ class CastRepository(context: Context) {
         val incrementedMinutes = seconds / 60f
         val newTodayMinutes = stats.todayMinutesListened + incrementedMinutes
 
-        // Check if level up or milestones reached
         var newPoints = stats.totalPoints + (seconds * 0.1f).toInt()
         var newLevel = stats.level
         val pointsNeededForNextLevel = newLevel * 500
@@ -411,37 +292,71 @@ class CastRepository(context: Context) {
         }
 
         userStatsDao.insertOrUpdateUserStats(
-            stats.copy(
-                todayMinutesListened = newTodayMinutes,
-                totalPoints = newPoints,
-                level = newLevel
-            )
+            stats.copy(todayMinutesListened = newTodayMinutes, totalPoints = newPoints, level = newLevel)
         )
     }
 
-    suspend fun getEpisodeById(id: String): PodcastEpisode? {
-        return episodeDao.getEpisodeById(id)
+    suspend fun getEpisodeById(id: String): PodcastEpisode? = episodeDao.getEpisodeById(id)
+    fun getEpisodesByFeedUrl(feedUrl: String): Flow<List<PodcastEpisode>> = episodeDao.getEpisodesByFeedUrl(feedUrl)
+
+    suspend fun getEpisodesByFeedUrlSync(feedUrl: String): List<PodcastEpisode> {
+        for (variant in com.example.data.api.AppleIdAndUrlHelper.normalizeFeedUrlVariants(feedUrl)) {
+            val list = episodeDao.getEpisodesByFeedUrl(variant).firstOrNull().orEmpty()
+            if (list.isNotEmpty()) return list
+        }
+        return emptyList()
     }
 
-    suspend fun insertEpisode(episode: PodcastEpisode) {
-        episodeDao.insertEpisode(episode)
+    fun getEpisodesForPodcast(podcastId: String): Flow<List<EpisodeEntity>> = episodeEntityDao.getEpisodesForPodcast(podcastId)
+    suspend fun insertEpisode(episode: PodcastEpisode) = upsertEpisodesPreservingUserState(episodeDao, listOf(episode))
+    suspend fun deleteEpisode(episode: PodcastEpisode) = episodeDao.deleteEpisode(episode)
+    suspend fun clearAllOfflineEpisodes() = episodeDao.clearAllOfflineEpisodes()
+
+    suspend fun recordEpisodePlaybackStarted(
+        episode: PodcastEpisode,
+        positionMs: Long = episode.playbackPositionMs,
+        timestampMs: Long = System.currentTimeMillis()
+    ) {
+        if (episode.id.isBlank()) return
+        val existing = episodeDao.getEpisodeById(episode.id)
+        if (existing == null) {
+            episodeDao.insertEpisode(
+                episode.copy(
+                    playbackPositionMs = positionMs.coerceAtLeast(episode.playbackPositionMs),
+                    lastPlayedTimestamp = timestampMs
+                )
+            )
+        } else {
+            val mergedPos = if (positionMs > 0L) positionMs else existing.playbackPositionMs
+            episodeDao.updatePlaybackProgress(episode.id, mergedPos, timestampMs)
+        }
     }
 
-    suspend fun deleteEpisode(episode: PodcastEpisode) {
-        episodeDao.deleteEpisode(episode)
+    suspend fun updateEpisodeProgress(id: String, position: Long) =
+        episodeDao.updatePlaybackProgress(id, position, System.currentTimeMillis())
+
+    suspend fun recordEpisodeProgress(
+        episode: PodcastEpisode,
+        position: Long,
+        timestampMs: Long = System.currentTimeMillis()
+    ) {
+        if (episode.id.isBlank()) return
+        val existing = episodeDao.getEpisodeById(episode.id)
+        if (existing == null) {
+            episodeDao.insertEpisode(
+                episode.copy(
+                    playbackPositionMs = position.coerceAtLeast(0L),
+                    lastPlayedTimestamp = timestampMs
+                )
+            )
+        } else {
+            episodeDao.updatePlaybackProgress(episode.id, position.coerceAtLeast(0L), timestampMs)
+        }
     }
 
-    suspend fun clearAllOfflineEpisodes() {
-        episodeDao.clearAllOfflineEpisodes()
-    }
-
-    suspend fun updateEpisodeProgress(id: String, position: Long) {
-        episodeDao.updatePlaybackPosition(id, position)
-    }
-
-    suspend fun getEpisodeProgress(id: String): Long {
-        return episodeDao.getPlaybackPosition(id) ?: 0L
-    }
+    suspend fun updateEpisodeDuration(id: String, durationMs: Long) = episodeDao.updateFullDuration(id, durationMs)
+    suspend fun markEpisodeListened(id: String) = episodeDao.markEpisodeListened(id)
+    suspend fun getEpisodeProgress(id: String): Long = episodeDao.getPlaybackPosition(id) ?: 0L
 
     suspend fun claimDailyChallenge(challengeId: String, rewardPoints: Int) {
         val stats = userStatsDao.getUserStats().firstOrNull() ?: return
@@ -449,19 +364,128 @@ class CastRepository(context: Context) {
         if (!currentChallenges.contains(challengeId)) {
             currentChallenges.add(challengeId)
             userStatsDao.insertOrUpdateUserStats(
-                stats.copy(
-                    completedChallengeIds = currentChallenges.joinToString(","),
-                    totalPoints = stats.totalPoints + rewardPoints
-                )
+                stats.copy(completedChallengeIds = currentChallenges.joinToString(","), totalPoints = stats.totalPoints + rewardPoints)
             )
         }
     }
 
-    suspend fun subscribeChannel(channel: PodcastChannel) {
-        podcastChannelDao.subscribeChannel(channel)
+    suspend fun getChannelByUrl(feedUrl: String): PodcastChannel? {
+        for (variant in com.example.data.api.AppleIdAndUrlHelper.normalizeFeedUrlVariants(feedUrl)) {
+            podcastChannelDao.getChannelByUrl(variant)?.let { return it }
+        }
+        val normalizedTarget = UrlSanitizer.normalizeFeedUrlKey(feedUrl)
+        val targetCollectionId = com.example.data.api.AppleIdAndUrlHelper.extractAppleCollectionId(feedUrl)
+        val all = podcastChannelDao.getAllChannels().firstOrNull().orEmpty()
+        return all.firstOrNull { ch ->
+            (normalizedTarget.isNotBlank() && UrlSanitizer.normalizeFeedUrlKey(ch.feedUrl) == normalizedTarget) ||
+                (targetCollectionId != null &&
+                    com.example.data.api.AppleIdAndUrlHelper.extractAppleCollectionId(ch.channelId) == targetCollectionId)
+        }
     }
 
-    suspend fun unsubscribeChannel(feedUrl: String) {
-        podcastChannelDao.unsubscribeChannel(feedUrl)
+    suspend fun subscribeChannel(channel: PodcastChannel): PodcastChannel {
+        val existing = podcastChannelDao.getChannelByUrl(channel.feedUrl)
+        val merged = PodcastChannel(
+            feedUrl = channel.feedUrl,
+            channelId = channel.channelId.ifBlank { existing?.channelId ?: channel.feedUrl },
+            title = channel.title.takeIf { it.isNotBlank() && it != "Podcast" && it != "Podcast RSS" }
+                ?: existing?.title?.takeIf { it.isNotBlank() }
+                ?: "Podcast",
+            description = channel.description.takeIf { it.isNotBlank() && !it.startsWith("Canal de podcast") }
+                ?: existing?.description?.takeIf { it.isNotBlank() }
+                ?: channel.description,
+            imageUrl = UrlSanitizer.sanitizeUrl(channel.imageUrl).ifBlank { UrlSanitizer.sanitizeUrl(existing?.imageUrl) },
+            rssImageUrl = UrlSanitizer.sanitizeUrl(channel.rssImageUrl).ifBlank { UrlSanitizer.sanitizeUrl(existing?.rssImageUrl) },
+            category = channel.category.takeIf { it.isNotBlank() && it != "Podcast" && it != "Inscrito" }
+                ?: existing?.category?.takeIf { it.isNotBlank() }
+                ?: channel.category.ifBlank { "Podcast" },
+            isSubscribed = true,
+            region = channel.region.takeIf { it.isNotBlank() && it != "Internacional" }
+                ?: existing?.region
+                ?: channel.region,
+            language = channel.language.ifBlank { existing?.language ?: "Português" },
+            duration = channel.duration.ifBlank { existing?.duration ?: "Longa" },
+            authorityScore = maxOf(channel.authorityScore, existing?.authorityScore ?: 0),
+            lastUpdatedTimestamp = System.currentTimeMillis(),
+            ratingAverage = if (channel.ratingAverage > 0f) channel.ratingAverage else (existing?.ratingAverage ?: 0f),
+            ratingCount = maxOf(channel.ratingCount, existing?.ratingCount ?: 0),
+            lastEpisodePubDateMs = maxOf(channel.lastEpisodePubDateMs, existing?.lastEpisodePubDateMs ?: 0L)
+        )
+        podcastChannelDao.upsertChannel(merged)
+        return merged
     }
+
+    suspend fun enrichChannelMetadataIfNeeded(feedUrl: String): PodcastChannel? =
+        CastDiscoverSyncHelper.enrichChannelMetadataIfNeeded(
+            feedUrl = feedUrl,
+            podcastChannelDao = podcastChannelDao,
+            fetchFromRss = ::fetchChannelFromRss
+        )
+
+    suspend fun updateSubscriptionStatus(feedUrl: String, isSubscribed: Boolean) {
+        val existing = getChannelByUrl(feedUrl)
+        if (existing != null) podcastChannelDao.upsertChannel(existing.copy(isSubscribed = isSubscribed))
+        else podcastChannelDao.updateSubscriptionStatus(feedUrl, isSubscribed)
+    }
+
+    suspend fun unsubscribeChannel(feedUrl: String) = updateSubscriptionStatus(feedUrl, false)
+
+    suspend fun insertEpisodes(episodes: List<PodcastEpisode>) {
+        if (episodes.isNotEmpty()) upsertEpisodesPreservingUserState(episodeDao, episodes)
+    }
+
+    companion object {
+        suspend fun upsertEpisodesPreservingUserState(
+            episodeDao: EpisodeDao,
+            episodes: List<PodcastEpisode>
+        ) = CastRssSyncHelper.upsertEpisodesPreservingUserState(episodeDao, episodes)
+    }
+
+    suspend fun updateEpisodeChaptersJson(episodeId: String, chaptersJson: String) =
+        episodeDao.updateChaptersJson(episodeId, chaptersJson)
+
+    suspend fun updateEpisodeSummaryText(episodeId: String, summary: String) =
+        episodeDao.updateSummary(episodeId, summary)
+
+    fun getSubscribedPodcastIds(): Flow<List<String>> = podcastChannelDao.getSubscribedChannels().map { it.map { ch -> ch.feedUrl } }
+    fun searchPodcasts(query: String): Flow<List<PodcastEntity>> = db.podcastDao().searchPodcasts(query)
+    fun searchEpisodes(query: String): Flow<List<PodcastEpisode>> = episodeDao.searchEpisodes(query)
+
+    suspend fun subscribeChannelById(podcast: PodcastEpisode) {
+        subscribeChannel(
+            PodcastChannel(
+                feedUrl = podcast.feedUrl,
+                channelId = podcast.channelId,
+                title = podcast.creatorName,
+                description = "Podcast subscrito",
+                imageUrl = podcast.creatorAvatar,
+                category = podcast.topic,
+                isSubscribed = true
+            )
+        )
+    }
+
+    suspend fun unsubscribeChannelById(channelId: String) = podcastChannelDao.updateSubscriptionStatus(channelId, false)
+    fun getCuratedFeedsByCategory(category: String): Flow<List<PodcastChannel>> = curatedRssRepository.getFeedsByCategory(category)
+    fun getCuratedFeedsByZone(zone: String): Flow<List<PodcastChannel>> = curatedRssRepository.getFeedsByZone(zone)
+
+    data class RssFeedItem(
+        val url: String,
+        val category: String,
+        val title: String,
+        val language: String
+    )
+
+    suspend fun syncEpisodesFromFeeds(feeds: List<RssFeedItem>) =
+        CastRssSyncHelper.syncEpisodesFromFeeds(feeds, rssParser, podcastChannelDao, episodeDao)
+
+    suspend fun refreshLibraryData(
+        onAutoRoutedEpisodes: (playNext: List<PodcastEpisode>, playLast: List<PodcastEpisode>) -> Unit = { _, _ -> }
+    ) = CastRssSyncHelper.refreshLibraryData(
+        rssParser = rssParser,
+        podcastChannelDao = podcastChannelDao,
+        episodeDao = episodeDao,
+        profileDao = db.podcastPlaybackProfileDao(),
+        onAutoRoutedEpisodes = onAutoRoutedEpisodes
+    )
 }

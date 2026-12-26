@@ -22,6 +22,6 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "CastFlow"
+rootProject.name = "LydraCast"
 
 include(":app")

@@ -1,6 +1,6 @@
 {
-  "name": "CastFlow",
-  "description": "Plataforma de podcasts em formato scroll vertical curto (cortes) com resumos por IA do Gemini, sincronização de feeds RSS do YouTube e playlists por tópico.",
+  "name": "LydraCast",
+  "description": "Plataforma de podcasts curados via LydraSheet em feed dinâmico e scroll vertical com sincronização contínua de feeds RSS.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

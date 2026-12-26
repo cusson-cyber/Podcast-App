@@ -1,4 +1,5 @@
 <resources>
-    <string name="app_name">CastFlow</string>
+    <string name="app_name">LydraCast</string>
     <string name="empty_tag"></string>
+    <string name="playback_notification_channel_name">Reprodução de áudio</string>
 </resources>

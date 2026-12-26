@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8" standalone="no"?>
+<resources>
+    <string name="firestore_database_id" translatable="false">ai-studio-android-castflow-2cf60e4d-808f-4ed3-9bf3-32aa5a569c2a</string>
+    <string name="recaptcha_site_key" translatable="false">6Le-TkQuAAAAAMRbjxsINsJXRrXG16YSQDiWtNrS</string>
+</resources>

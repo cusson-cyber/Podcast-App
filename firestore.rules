@@ -1,0 +1,276 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default deny catch-all
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidUserBackup(data) {
+      return data.lastUpdated is int && data.lastUpdated >= 0 &&
+        (!('subscribedPodcastIds' in data) || (data.subscribedPodcastIds is list && data.subscribedPodcastIds.size() <= 2000)) &&
+        (!('subscribedChannels' in data) || (data.subscribedChannels is list && data.subscribedChannels.size() <= 2000)) &&
+        (!('playlistIds' in data) || (data.playlistIds is list && data.playlistIds.size() <= 1000)) &&
+        (!('episodeProgress' in data) || data.episodeProgress is map) &&
+        (!('likedEpisodeIds' in data) || (data.likedEpisodeIds is list && data.likedEpisodeIds.size() <= 5000)) &&
+        (!('savedEpisodeIds' in data) || (data.savedEpisodeIds is list && data.savedEpisodeIds.size() <= 5000)) &&
+        (!('historyEpisodeIds' in data) || (data.historyEpisodeIds is list && data.historyEpisodeIds.size() <= 5000)) &&
+        (!('themePreference' in data) || data.themePreference == null || (data.themePreference is string && data.themePreference.size() <= 60)) &&
+        (!('lastTabRoute' in data) || data.lastTabRoute == null || (data.lastTabRoute is string && data.lastTabRoute.size() <= 120)) &&
+        (!('activeEpisodeId' in data) || data.activeEpisodeId == null || (data.activeEpisodeId is string && data.activeEpisodeId.size() <= 500)) &&
+        (!('lastPlaybackPositionMs' in data) || data.lastPlaybackPositionMs == null || data.lastPlaybackPositionMs is int) &&
+        (!('queue' in data) || (data.queue is list && data.queue.size() <= 1000)) &&
+        (!('selectedTopic' in data) || data.selectedTopic == null || (data.selectedTopic is string && data.selectedTopic.size() <= 120)) &&
+        (!('playbackSpeed' in data) || (data.playbackSpeed is number && data.playbackSpeed >= 0.25 && data.playbackSpeed <= 4.0)) &&
+        (!('skipIntroMs' in data) || data.skipIntroMs is int) &&
+        (!('skipOutroMs' in data) || data.skipOutroMs is int) &&
+        (!('autoPlayNext' in data) || data.autoPlayNext is bool) &&
+        (!('completedEpisodeIds' in data) || (data.completedEpisodeIds is list && data.completedEpisodeIds.size() <= 5000)) &&
+        (!('downloadedEpisodeIds' in data) || (data.downloadedEpisodeIds is list && data.downloadedEpisodeIds.size() <= 5000)) &&
+        (!('bookmarks' in data) || (data.bookmarks is list && data.bookmarks.size() <= 2000)) &&
+        (!('listeningStats' in data) || data.listeningStats is map) &&
+        (!('likedShowIds' in data) || (data.likedShowIds is list && data.likedShowIds.size() <= 2000)) &&
+        (!('blacklistedShowIds' in data) || (data.blacklistedShowIds is list && data.blacklistedShowIds.size() <= 2000)) &&
+        (!('followedCreatorIds' in data) || (data.followedCreatorIds is list && data.followedCreatorIds.size() <= 2000)) &&
+        (!('sharedEpisodeIds' in data) || (data.sharedEpisodeIds is list && data.sharedEpisodeIds.size() <= 5000)) &&
+        (!('userBehaviorProfile' in data) || data.userBehaviorProfile is map) &&
+        (!('creationDate' in data) || data.creationDate is int) &&
+        (!('smartFolders' in data) || (data.smartFolders is list && data.smartFolders.size() <= 500)) &&
+        (!('smartFolderCrossRefs' in data) || (data.smartFolderCrossRefs is list && data.smartFolderCrossRefs.size() <= 5000)) &&
+        (!('collectionFolders' in data) || (data.collectionFolders is list && data.collectionFolders.size() <= 500)) &&
+        (!('streakDays' in data) || data.streakDays is int) &&
+        (!('lastStreakDateMs' in data) || data.lastStreakDateMs is int) &&
+        (!('lastDeviceId' in data) || data.lastDeviceId == null || (data.lastDeviceId is string && data.lastDeviceId.size() <= 128)) &&
+        (!('lastDeviceName' in data) || data.lastDeviceName == null || (data.lastDeviceName is string && data.lastDeviceName.size() <= 100)) &&
+        (!('activePlaybackUpdatedAt' in data) || data.activePlaybackUpdatedAt == null || data.activePlaybackUpdatedAt is int) &&
+        (!('activeEpisodeSnapshot' in data) || data.activeEpisodeSnapshot == null || data.activeEpisodeSnapshot is map);
+    }
+
+    function isValidPodcastRating(data, podcastId, userId) {
+      return data.userId is string && data.userId == userId &&
+        data.podcastId is string && data.podcastId == podcastId &&
+        data.rating is int && data.rating >= 1 && data.rating <= 5 &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time &&
+        (!('timestamp' in data) || data.timestamp is int);
+    }
+
+    // Per-user cloud backup & theme sync
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+      allow list: if false;
+
+      allow create: if isSignedIn() &&
+        isValidId(userId) &&
+        request.auth.uid == userId &&
+        incoming().keys().hasAll(['lastUpdated']) &&
+        incoming().keys().hasOnly([
+          'subscribedPodcastIds', 'subscribedChannels', 'playlistIds', 'episodeProgress',
+          'likedEpisodeIds', 'savedEpisodeIds', 'historyEpisodeIds', 'lastUpdated',
+          'themePreference', 'lastTabRoute', 'activeEpisodeId', 'lastPlaybackPositionMs',
+          'queue', 'selectedTopic', 'playbackSpeed', 'skipIntroMs', 'skipOutroMs',
+          'autoPlayNext', 'completedEpisodeIds', 'downloadedEpisodeIds', 'bookmarks',
+          'listeningStats', 'likedShowIds', 'blacklistedShowIds', 'followedCreatorIds',
+          'sharedEpisodeIds', 'userBehaviorProfile', 'creationDate', 'smartFolders',
+          'smartFolderCrossRefs', 'collectionFolders', 'streakDays', 'lastStreakDateMs',
+          'lastDeviceId', 'lastDeviceName', 'activePlaybackUpdatedAt', 'activeEpisodeSnapshot'
+        ]) &&
+        isValidUserBackup(incoming());
+
+      allow update: if isSignedIn() &&
+        isValidId(userId) &&
+        request.auth.uid == userId &&
+        isValidUserBackup(incoming()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'subscribedPodcastIds', 'subscribedChannels', 'playlistIds', 'episodeProgress',
+          'likedEpisodeIds', 'savedEpisodeIds', 'historyEpisodeIds', 'lastUpdated',
+          'themePreference', 'lastTabRoute', 'activeEpisodeId', 'lastPlaybackPositionMs',
+          'queue', 'selectedTopic', 'playbackSpeed', 'skipIntroMs', 'skipOutroMs',
+          'autoPlayNext', 'completedEpisodeIds', 'downloadedEpisodeIds', 'bookmarks',
+          'listeningStats', 'likedShowIds', 'blacklistedShowIds', 'followedCreatorIds',
+          'sharedEpisodeIds', 'userBehaviorProfile', 'creationDate', 'smartFolders',
+          'smartFolderCrossRefs', 'collectionFolders', 'streakDays', 'lastStreakDateMs',
+          'lastDeviceId', 'lastDeviceName', 'activePlaybackUpdatedAt', 'activeEpisodeSnapshot'
+        ]);
+
+      allow delete: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+    }
+
+    // User ratings for podcasts
+    match /podcasts/{podcastId}/ratings/{userId} {
+      allow get: if isSignedIn() && isValidId(podcastId) && isValidId(userId) && request.auth.uid == userId;
+      allow list: if false;
+
+      allow create: if isSignedIn() &&
+        isValidId(podcastId) &&
+        isValidId(userId) &&
+        request.auth.uid == userId &&
+        incoming().keys().hasAll(['userId', 'podcastId', 'rating', 'updatedAt']) &&
+        incoming().keys().hasOnly(['userId', 'podcastId', 'rating', 'timestamp', 'updatedAt']) &&
+        isValidPodcastRating(incoming(), podcastId, userId);
+
+      allow update: if isSignedIn() &&
+        isValidId(podcastId) &&
+        isValidId(userId) &&
+        request.auth.uid == userId &&
+        isValidPodcastRating(incoming(), podcastId, userId) &&
+        incoming().userId == existing().userId &&
+        incoming().podcastId == existing().podcastId &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['rating', 'timestamp', 'updatedAt']);
+
+      allow delete: if isSignedIn() && isValidId(podcastId) && isValidId(userId) && request.auth.uid == userId;
+    }
+
+    function isValidLiveRoom(data) {
+      return data.hostId is string && isValidId(data.hostId) &&
+        data.hostName is string && data.hostName.size() >= 1 && data.hostName.size() <= 80 &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 140 &&
+        data.category is string && data.category.size() >= 1 && data.category.size() <= 60 &&
+        data.status in ['LIVE', 'ENDED'] &&
+        data.contentType in ['radio', 'podcast', 'voice'] &&
+        (!('currentContentUrl' in data) || data.currentContentUrl == null || (data.currentContentUrl is string && data.currentContentUrl.size() <= 600)) &&
+        data.viewerCount is int && data.viewerCount >= 0 && data.viewerCount <= 100000 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidLiveParticipant(data) {
+      return data.userId is string && isValidId(data.userId) &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+        (!('avatarUrl' in data) || data.avatarUrl == null || (data.avatarUrl is string && data.avatarUrl.size() <= 500)) &&
+        data.role in ['HOST', 'SPEAKER', 'LISTENER'] &&
+        data.handRaised is bool &&
+        data.muted is bool &&
+        data.joinedAt is timestamp;
+    }
+
+    function isValidLiveMessage(data) {
+      return data.senderId is string && isValidId(data.senderId) &&
+        data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 80 &&
+        data.message is string && data.message.size() >= 1 && data.message.size() <= 400 &&
+        data.systemMsg is bool &&
+        data.createdAt is timestamp;
+    }
+
+    // Remote endpoint overrides: targeted single-doc read only for authenticated users
+    match /app_config/{configId} {
+      allow get: if isSignedIn() && configId in ['endpoints', 'discovery_config'];
+      allow list, write: if false;
+    }
+
+    // Real-time shared listening rooms
+    match /live_rooms/{roomId} {
+      allow get: if isSignedIn() && isValidId(roomId);
+      allow list: if isSignedIn() && (existing().status == 'LIVE' || existing().hostId == request.auth.uid);
+
+      allow create: if isSignedIn() &&
+        isValidId(roomId) &&
+        incoming().keys().hasAll(['hostId', 'hostName', 'title', 'category', 'status', 'contentType', 'viewerCount', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['hostId', 'hostName', 'title', 'category', 'status', 'contentType', 'currentContentUrl', 'viewerCount', 'createdAt', 'updatedAt']) &&
+        incoming().hostId == request.auth.uid &&
+        incoming().status == 'LIVE' &&
+        incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+        isValidLiveRoom(incoming());
+
+      allow update: if isSignedIn() &&
+        isValidId(roomId) &&
+        existing().hostId == request.auth.uid &&
+        existing().status != 'ENDED' &&
+        incoming().hostId == existing().hostId &&
+        incoming().createdAt == existing().createdAt &&
+        isValidLiveRoom(incoming()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['title', 'category', 'status', 'contentType', 'currentContentUrl', 'viewerCount', 'updatedAt']);
+
+      allow delete: if isSignedIn() && isValidId(roomId) && existing().hostId == request.auth.uid;
+
+      match /participants/{userId} {
+        allow get, list: if isSignedIn() && isValidId(roomId);
+
+        allow create: if isSignedIn() &&
+          isValidId(roomId) &&
+          isValidId(userId) &&
+          request.auth.uid == userId &&
+          incoming().keys().hasAll(['userId', 'displayName', 'role', 'handRaised', 'muted', 'joinedAt']) &&
+          incoming().keys().hasOnly(['userId', 'displayName', 'avatarUrl', 'role', 'handRaised', 'muted', 'joinedAt']) &&
+          incoming().userId == userId &&
+          incoming().joinedAt is timestamp && incoming().joinedAt <= request.time &&
+          isValidLiveParticipant(incoming()) &&
+          exists(/databases/$(database)/documents/live_rooms/$(roomId)) &&
+          get(/databases/$(database)/documents/live_rooms/$(roomId)).data.status == 'LIVE' &&
+          (
+            (incoming().role == 'HOST' && get(/databases/$(database)/documents/live_rooms/$(roomId)).data.hostId == request.auth.uid) ||
+            incoming().role == 'LISTENER'
+          );
+
+        allow update: if isSignedIn() &&
+          isValidId(roomId) &&
+          isValidId(userId) &&
+          isValidLiveParticipant(incoming()) &&
+          incoming().userId == existing().userId &&
+          incoming().joinedAt == existing().joinedAt &&
+          (
+            (request.auth.uid == userId &&
+              incoming().role == existing().role &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['handRaised', 'muted', 'displayName', 'avatarUrl'])) ||
+            (get(/databases/$(database)/documents/live_rooms/$(roomId)).data.hostId == request.auth.uid &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['role', 'muted', 'handRaised']))
+          );
+
+        allow delete: if isSignedIn() &&
+          isValidId(roomId) &&
+          isValidId(userId) &&
+          (request.auth.uid == userId || get(/databases/$(database)/documents/live_rooms/$(roomId)).data.hostId == request.auth.uid);
+      }
+
+      match /messages/{messageId} {
+        allow get, list: if isSignedIn() && isValidId(roomId);
+
+        allow create: if isSignedIn() &&
+          isValidId(roomId) &&
+          isValidId(messageId) &&
+          incoming().keys().hasAll(['senderId', 'senderName', 'message', 'systemMsg', 'createdAt']) &&
+          incoming().keys().hasOnly(['senderId', 'senderName', 'message', 'systemMsg', 'createdAt']) &&
+          incoming().senderId == request.auth.uid &&
+          incoming().systemMsg == false &&
+          incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+          isValidLiveMessage(incoming()) &&
+          exists(/databases/$(database)/documents/live_rooms/$(roomId)) &&
+          get(/databases/$(database)/documents/live_rooms/$(roomId)).data.status == 'LIVE';
+
+        allow update: if false;
+
+        allow delete: if isSignedIn() &&
+          isValidId(roomId) &&
+          isValidId(messageId) &&
+          (existing().senderId == request.auth.uid || get(/databases/$(database)/documents/live_rooms/$(roomId)).data.hostId == request.auth.uid);
+      }
+    }
+
+    match /curated_rss_feeds/{feedId} {
+      allow get, list: if true;
+      allow write: if false;
+    }
+
+    match /curated_radios/{radioId} {
+      allow get, list: if true;
+      allow write: if false;
+    }
+  }
+}
