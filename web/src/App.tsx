@@ -1,16 +1,26 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { FullPlayerModal } from './components/FullPlayerModal';
 import { MiniPlayer } from './components/MiniPlayer';
 import { NavShell } from './components/NavShell';
+import { UpNextQueueSheet } from './components/PlayerSheets';
 import { AppStateProvider, useAppState } from './services/appState';
 import { AudioEngineProvider, useAudioEngine } from './services/audioEngine';
-import type { PodcastEpisode, TabId } from './types/models';
+import { formatDurationMs } from './services/rssAndProxy';
+import type { AppScreen, PodcastEpisode } from './types/models';
 import { AiInsightsView } from './views/AiInsightsView';
+import { ChannelDetailView } from './views/ChannelDetailView';
+import { DiscoverView } from './views/DiscoverView';
 import { EpisodeDetailView } from './views/EpisodeDetailView';
 import { ForYouView } from './views/ForYouView';
-import { HomeView } from './views/HomeView';
-import { LibraryView } from './views/LibraryView';
+import { InboxView } from './views/InboxView';
+import { LiveRoomView, LiveRoomsHubView } from './views/LiveRoomsView';
+import { FiltersView, HistoryView, PlaylistsView } from './views/PlaylistsFiltersViews';
+import { PodcastsView } from './views/PodcastsView';
+import { ProfileView } from './views/ProfileView';
+import { RadioDetailView } from './views/RadioDetailView';
 import { RadiosView } from './views/RadiosView';
 import { SettingsView } from './views/SettingsView';
+import { SmartFolderDetailView, SmartFoldersView } from './views/SmartFoldersView';
 
 function LydraShell({
   updateAvailable,
@@ -19,73 +29,176 @@ function LydraShell({
   updateAvailable: boolean;
   onApplyUpdate: () => void;
 }) {
-  const { toast } = useAppState();
-  const { currentItem } = useAudioEngine();
-  const [activeTab, setActiveTab] = useState<TabId>('home');
-  const [selectedEpisode, setSelectedEpisode] = useState<PodcastEpisode | null>(null);
-  const [inSettings, setInSettings] = useState(false);
+  const { state, toast, handoffCandidate, dismissHandoff } = useAppState();
+  const { currentItem, playEpisode } = useAudioEngine();
+  const [screen, setScreen] = useState<AppScreen>({ name: 'tab', tab: 'podcasts' });
+  const [showFullPlayer, setShowFullPlayer] = useState(false);
+  const [showQueueSheet, setShowQueueSheet] = useState(false);
 
-  const handleSelectTab = (tab: TabId) => {
-    setActiveTab(tab);
-    setSelectedEpisode(null);
-    setInSettings(false);
-  };
+  const inboxCount = useMemo(() => {
+    const archived = new Set(state.archivedEpisodeIds);
+    const completed = new Set(state.completedEpisodeIds);
+    return state.episodes.filter((ep) => !archived.has(ep.id) && !completed.has(ep.id)).length;
+  }, [state.archivedEpisodeIds, state.completedEpisodeIds, state.episodes]);
 
-  const handleOpenEpisode = (episode: PodcastEpisode) => {
-    setInSettings(false);
-    setSelectedEpisode(episode);
-  };
+  const openEpisode = (episode: PodcastEpisode) => setScreen({ name: 'episode_detail', episode });
+  const goBackToPodcasts = () => setScreen({ name: 'tab', tab: 'podcasts' });
 
-  const handleOpenSettings = () => {
-    setSelectedEpisode(null);
-    setInSettings(true);
-  };
+  const handoffEpisode = handoffCandidate
+    ? state.episodes.find((e) => e.id === handoffCandidate.episodeId)
+    : undefined;
+
+  const detailMode =
+    screen.name === 'episode_detail' ||
+    screen.name === 'channel_detail' ||
+    screen.name === 'radio_detail' ||
+    screen.name === 'live_room' ||
+    screen.name === 'smart_folder_detail';
 
   return (
     <>
       <NavShell
-        activeTab={activeTab}
-        onSelectTab={handleSelectTab}
-        onOpenSettings={handleOpenSettings}
-        inSettings={inSettings}
+        screen={screen}
+        onNavigate={(next) => {
+          setShowFullPlayer(false);
+          setScreen(next);
+        }}
         updateAvailable={updateAvailable}
         onApplyUpdate={onApplyUpdate}
         hasPlayer={Boolean(currentItem)}
-        detailMode={Boolean(selectedEpisode)}
+        detailMode={detailMode}
+        inboxCount={inboxCount}
       >
-        {inSettings ? (
-          <SettingsView onBack={() => setInSettings(false)} />
-        ) : selectedEpisode ? (
-          <EpisodeDetailView
-            episode={selectedEpisode}
-            onBack={() => setSelectedEpisode(null)}
-            onSelectEpisode={handleOpenEpisode}
-            onOpenSettings={handleOpenSettings}
-          />
-        ) : activeTab === 'home' ? (
-          <HomeView
-            onOpenEpisode={handleOpenEpisode}
-            onNavigateTab={handleSelectTab}
-            onOpenSettings={handleOpenSettings}
-          />
-        ) : activeTab === 'foryou' ? (
-          <ForYouView onOpenEpisode={handleOpenEpisode} onOpenSettings={handleOpenSettings} />
-        ) : activeTab === 'radios' ? (
-          <RadiosView />
-        ) : activeTab === 'library' ? (
-          <LibraryView onOpenEpisode={handleOpenEpisode} />
-        ) : (
+        {handoffCandidate && handoffEpisode && (
+          <div
+            className="card"
+            style={{
+              borderColor: 'var(--primary)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 10,
+              marginBottom: 14,
+              flexWrap: 'wrap',
+            }}
+          >
+            <div style={{ minWidth: 0, flex: 1 }}>
+              <div style={{ fontSize: 11, fontWeight: 800, color: 'var(--primary)' }}>
+                CONTINUAR DE {handoffCandidate.deviceName.toUpperCase()}
+              </div>
+              <div style={{ fontSize: 13, fontWeight: 700 }} className="truncate-1">
+                {handoffEpisode.title} ({formatDurationMs(handoffCandidate.positionMs)})
+              </div>
+            </div>
+            <div style={{ display: 'flex', gap: 6 }}>
+              <button
+                type="button"
+                className="btn-primary"
+                onClick={() => {
+                  playEpisode(handoffEpisode, handoffCandidate.positionMs);
+                  dismissHandoff();
+                }}
+              >
+                Retomar
+              </button>
+              <button type="button" className="btn-secondary" onClick={dismissHandoff}>
+                Fechar
+              </button>
+            </div>
+          </div>
+        )}
+
+        {screen.name === 'settings' ? (
+          <SettingsView onBack={() => setScreen({ name: 'tab', tab: 'profile' })} />
+        ) : screen.name === 'ai_insights' ? (
           <AiInsightsView
-            onOpenEpisode={handleOpenEpisode}
-            onOpenSettings={handleOpenSettings}
+            onOpenEpisode={openEpisode}
+            onOpenSettings={() => setScreen({ name: 'settings' })}
           />
+        ) : screen.name === 'inbox' ? (
+          <InboxView onBack={goBackToPodcasts} onOpenEpisode={openEpisode} />
+        ) : screen.name === 'filters' ? (
+          <FiltersView onOpenEpisode={openEpisode} />
+        ) : screen.name === 'smart_folders' ? (
+          <SmartFoldersView
+            onBack={goBackToPodcasts}
+            onOpenFolder={(folderId) => setScreen({ name: 'smart_folder_detail', folderId })}
+          />
+        ) : screen.name === 'smart_folder_detail' ? (
+          <SmartFolderDetailView
+            folderId={screen.folderId}
+            onBack={() => setScreen({ name: 'smart_folders' })}
+            onOpenEpisode={openEpisode}
+          />
+        ) : screen.name === 'playlists' ? (
+          <PlaylistsView onBack={goBackToPodcasts} onOpenEpisode={openEpisode} />
+        ) : screen.name === 'history' ? (
+          <HistoryView onBack={goBackToPodcasts} onOpenEpisode={openEpisode} />
+        ) : screen.name === 'live_streams' ? (
+          <LiveRoomsHubView onOpenRoom={(roomId) => setScreen({ name: 'live_room', roomId })} />
+        ) : screen.name === 'live_room' ? (
+          <LiveRoomView
+            roomId={screen.roomId}
+            onBack={() => setScreen({ name: 'live_streams' })}
+          />
+        ) : screen.name === 'radio_detail' ? (
+          <RadioDetailView
+            radioId={screen.radioId}
+            onBack={() => setScreen({ name: 'tab', tab: 'radios' })}
+          />
+        ) : screen.name === 'channel_detail' ? (
+          <ChannelDetailView
+            channel={screen.channel}
+            onBack={goBackToPodcasts}
+            onOpenEpisode={openEpisode}
+          />
+        ) : screen.name === 'episode_detail' ? (
+          <EpisodeDetailView
+            episode={screen.episode}
+            onBack={goBackToPodcasts}
+            onSelectEpisode={openEpisode}
+            onOpenSettings={() => setScreen({ name: 'settings' })}
+          />
+        ) : screen.tab === 'podcasts' ? (
+          <PodcastsView
+            onNavigate={setScreen}
+            onOpenChannel={(channel) => setScreen({ name: 'channel_detail', channel })}
+            inboxCount={inboxCount}
+          />
+        ) : screen.tab === 'discover' ? (
+          <DiscoverView
+            onOpenChannel={(channel) => setScreen({ name: 'channel_detail', channel })}
+            onOpenAiHub={() => setScreen({ name: 'ai_insights' })}
+          />
+        ) : screen.tab === 'foryou' ? (
+          <ForYouView
+            onOpenEpisode={openEpisode}
+            onOpenSettings={() => setScreen({ name: 'settings' })}
+          />
+        ) : screen.tab === 'radios' ? (
+          <RadiosView
+            onOpenRadioDetail={(radioId) => setScreen({ name: 'radio_detail', radioId })}
+          />
+        ) : (
+          <ProfileView onNavigate={setScreen} />
         )}
       </NavShell>
 
       <MiniPlayer
-        onOpenEpisode={handleOpenEpisode}
-        onOpenRadios={() => handleSelectTab('radios')}
+        onOpenEpisode={openEpisode}
+        onOpenRadios={() => setScreen({ name: 'tab', tab: 'radios' })}
+        onOpenFullPlayer={() => setShowFullPlayer(true)}
+        onOpenQueue={() => setShowQueueSheet(true)}
       />
+
+      {showFullPlayer && (
+        <FullPlayerModal
+          onClose={() => setShowFullPlayer(false)}
+          onOpenEpisodeDetail={openEpisode}
+        />
+      )}
+
+      {showQueueSheet && <UpNextQueueSheet onClose={() => setShowQueueSheet(false)} />}
 
       {toast && (
         <div className="toast-bar" role="status" aria-live="polite">
@@ -103,7 +216,8 @@ function AudioBridge({
   updateAvailable: boolean;
   onApplyUpdate: () => void;
 }) {
-  const { state, recordProgress, markCompleted, setPlaybackPrefs } = useAppState();
+  const { state, recordProgress, markCompleted, setPlaybackPrefs, addListeningTime } = useAppState();
+  const [pendingNextEp, setPendingNextEp] = useState<PodcastEpisode | null>(null);
 
   const handleProgress = useCallback(
     (episodeId: string, pos: number) => {
@@ -112,23 +226,51 @@ function AudioBridge({
     [recordProgress]
   );
 
-  const handleSpeedChanged = useCallback(
-    (speed: number) => {
-      setPlaybackPrefs({ playbackSpeed: speed });
+  const handleEnded = useCallback(
+    (episodeId: string) => {
+      markCompleted(episodeId);
+      if (state.autoPlayNext) {
+        const nextId = state.queue.find((id) => id !== episodeId);
+        const nextEp = nextId ? state.episodes.find((e) => e.id === nextId) : undefined;
+        if (nextEp) setPendingNextEp(nextEp);
+      }
     },
-    [setPlaybackPrefs]
+    [markCompleted, state.autoPlayNext, state.episodes, state.queue]
   );
 
   return (
     <AudioEngineProvider
       initialSpeed={state.playbackSpeed}
+      skipIntroMs={state.skipIntroMs}
+      skipOutroMs={state.skipOutroMs}
       onProgress={handleProgress}
-      onEpisodeEnded={markCompleted}
-      onSpeedChanged={handleSpeedChanged}
+      onEpisodeEnded={handleEnded}
+      onListeningTick={addListeningTime}
+      onSpeedChanged={(speed) => setPlaybackPrefs({ playbackSpeed: speed })}
     >
+      <AutoPlayTrigger
+        episode={pendingNextEp}
+        onConsumed={() => setPendingNextEp(null)}
+      />
       <LydraShell updateAvailable={updateAvailable} onApplyUpdate={onApplyUpdate} />
     </AudioEngineProvider>
   );
+}
+
+function AutoPlayTrigger({
+  episode,
+  onConsumed,
+}: {
+  episode: PodcastEpisode | null;
+  onConsumed: () => void;
+}) {
+  const { playEpisode } = useAudioEngine();
+  useEffect(() => {
+    if (!episode) return;
+    playEpisode(episode, 0).catch(() => undefined);
+    onConsumed();
+  }, [episode, onConsumed, playEpisode]);
+  return null;
 }
 
 export function App() {
@@ -148,11 +290,8 @@ export function App() {
   }, []);
 
   const handleApplyUpdate = () => {
-    if (waitingWorker) {
-      waitingWorker.postMessage({ type: 'SKIP_WAITING' });
-    } else {
-      window.location.reload();
-    }
+    if (waitingWorker) waitingWorker.postMessage({ type: 'SKIP_WAITING' });
+    else window.location.reload();
   };
 
   return (

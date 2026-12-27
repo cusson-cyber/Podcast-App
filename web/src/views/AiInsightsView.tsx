@@ -1,8 +1,9 @@
 import { useState, type FormEvent } from 'react';
-import { KeyRound, Languages, Search, Sparkles } from 'lucide-react';
+import { KeyRound, Languages, Newspaper, Search, Sparkles } from 'lucide-react';
 import { useAppState } from '../services/appState';
 import {
   askEpisodeQuestion,
+  generateDailyBriefing,
   semanticSearchEpisodes,
   translateText,
   type SemanticSearchResult,
@@ -17,7 +18,7 @@ interface AiInsightsViewProps {
 
 export function AiInsightsView({ onOpenEpisode, onOpenSettings }: AiInsightsViewProps) {
   const { state, activeByokProvider, byokEntries } = useAppState();
-  const [tool, setTool] = useState<'search' | 'qa' | 'translate'>('search');
+  const [tool, setTool] = useState<'search' | 'qa' | 'translate' | 'briefing'>('search');
   const [query, setQuery] = useState('');
   const [selectedEpId, setSelectedEpId] = useState(state.episodes[0]?.id ?? '');
   const [targetLang, setTargetLang] = useState('Português');
@@ -32,7 +33,7 @@ export function AiInsightsView({ onOpenEpisode, onOpenSettings }: AiInsightsView
 
   const handleRun = async (e: FormEvent) => {
     e.preventDefault();
-    if (!query.trim()) return;
+    if (tool !== 'briefing' && !query.trim()) return;
     setLoading(true);
     setError('');
     try {
@@ -44,6 +45,9 @@ export function AiInsightsView({ onOpenEpisode, onOpenSettings }: AiInsightsView
         if (!ep) throw new Error('Nenhum episódio disponível.');
         const ans = await askEpisodeQuestion(ep, ep.description, query.trim());
         setAnswerText(ans);
+      } else if (tool === 'briefing') {
+        const briefing = await generateDailyBriefing(state.episodes);
+        setAnswerText(briefing);
       } else {
         const translated = await translateText(query.trim(), targetLang);
         setAnswerText(translated);
@@ -128,6 +132,16 @@ export function AiInsightsView({ onOpenEpisode, onOpenSettings }: AiInsightsView
         >
           <Languages size={15} /> Tradução
         </button>
+        <button
+          type="button"
+          className={`chip${tool === 'briefing' ? ' selected' : ''}`}
+          onClick={() => {
+            setTool('briefing');
+            setError('');
+          }}
+        >
+          <Newspaper size={15} /> Briefing diário
+        </button>
       </div>
 
       <form onSubmit={handleRun} className="card" style={{ display: 'grid', gap: 12, marginBottom: 16 }}>
@@ -164,20 +178,27 @@ export function AiInsightsView({ onOpenEpisode, onOpenSettings }: AiInsightsView
           </label>
         )}
 
-        <textarea
-          className="textarea-field"
-          rows={tool === 'translate' ? 4 : 2}
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          placeholder={
-            tool === 'search'
-              ? 'Ex: Episódios sobre IA e privacidade ou energia em Angola...'
-              : tool === 'qa'
-              ? 'Faça uma pergunta sobre o episódio selecionado...'
-              : 'Cole o texto ou notas a traduzir...'
-          }
-          data-testid="ai_query_input"
-        />
+        {tool === 'briefing' ? (
+          <p style={{ margin: 0, fontSize: 13, color: 'var(--text-secondary)', lineHeight: 1.45 }}>
+            Gera um resumo executivo dos 5 episódios mais recentes do seu catálogo utilizando
+            exclusivamente a sua chave local.
+          </p>
+        ) : (
+          <textarea
+            className="textarea-field"
+            rows={tool === 'translate' ? 4 : 2}
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder={
+              tool === 'search'
+                ? 'Ex: Episódios sobre IA e privacidade ou energia em Angola...'
+                : tool === 'qa'
+                ? 'Faça uma pergunta sobre o episódio selecionado...'
+                : 'Cole o texto ou notas a traduzir...'
+            }
+            data-testid="ai_query_input"
+          />
+        )}
 
         {error && (
           <div style={{ color: 'var(--live-red)', fontSize: 12, fontWeight: 600 }}>{error}</div>
@@ -189,7 +210,11 @@ export function AiInsightsView({ onOpenEpisode, onOpenSettings }: AiInsightsView
           disabled={loading || !configured}
           data-testid="ai_submit_btn"
         >
-          {loading ? 'A processar...' : 'Executar com a minha chave'}
+          {loading
+            ? 'A processar...'
+            : tool === 'briefing'
+            ? 'Gerar briefing diário'
+            : 'Executar com a minha chave'}
         </button>
       </form>
 

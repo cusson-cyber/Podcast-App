@@ -2,7 +2,6 @@ import {
   createContext,
   useCallback,
   useContext,
-  useEffect,
   useMemo,
   useRef,
   useState,
@@ -14,6 +13,7 @@ import type {
   Bookmark,
   ByokProviderEntry,
   ByokProviderId,
+  PlaybackHandoffCandidate,
   PodcastChannel,
   PodcastEpisode,
   RadioStation,
@@ -21,29 +21,18 @@ import type {
   ThemePreference,
 } from '../types/models';
 import {
-  buildBackupPayload,
   loadInitialState,
-  LOCAL_STATE_KEY,
-  mergeRemoteBackup,
   useByokVaultState,
   type LocalPersistedState,
 } from './appStateHelpers';
-import {
-  fetchCuratedFeedsFromFirestore,
-  fetchCuratedRadiosFromFirestore,
-  loadUserBackup,
-  saveUserBackup,
-  subscribeAuthUser,
-} from './firebaseClient';
-import {
-  deleteAudioBlob,
-  listDownloadedMeta,
-  saveAudioBlob,
-  type OfflineAudioMeta,
-} from './offlineStore';
-import { fetchAndParseRss, fetchWithCorsFallback, isSafeHttpUrl } from './rssAndProxy';
+import type { OfflineAudioMeta } from './offlineStore';
+import { fetchAndParseRss, isSafeHttpUrl } from './rssAndProxy';
+import { useOfflineAndSync } from './useOfflineAndSync';
+import { useOrganizationActions } from './useOrganizationState';
 
-interface AppStateContextValue {
+type OrgActions = ReturnType<typeof useOrganizationActions>;
+
+interface AppStateContextValue extends OrgActions {
   state: LocalPersistedState;
   allRadios: RadioStation[];
   allChannels: PodcastChannel[];
@@ -52,11 +41,13 @@ interface AppStateContextValue {
   user: User | null;
   syncStatus: string;
   toast: string | null;
+  handoffCandidate: PlaybackHandoffCandidate | null;
+  dismissHandoff: () => void;
   byokEntries: Record<ByokProviderId, ByokProviderEntry>;
   activeByokProvider: ByokProviderId;
   showToast: (msg: string) => void;
   setThemePreference: (pref: ThemePreference) => void;
-  setForYouFilter: (country: string, category: string) => void;
+  setForYouFilter: (country: string, category: string, language?: string) => void;
   setCategoryOverride: (channelId: string, category: string) => void;
   toggleQueue: (episodeId: string) => void;
   toggleLike: (episodeId: string) => void;
@@ -65,6 +56,7 @@ interface AppStateContextValue {
   removeCustomRadio: (radioId: string) => void;
   toggleSubscribeChannel: (channel: PodcastChannel) => void;
   importRssFeed: (feedUrl: string, country?: string, category?: string) => Promise<void>;
+  mergeEpisodes: (episodes: PodcastEpisode[]) => void;
   addBookmark: (episode: PodcastEpisode, timestampMs: number, note: string) => void;
   removeBookmark: (bookmarkId: string) => void;
   downloadEpisode: (episode: PodcastEpisode) => Promise<void>;
@@ -81,7 +73,7 @@ interface AppStateContextValue {
   updateByokEntry: (entry: ByokProviderEntry) => void;
   removeByokKey: (provider: ByokProviderId) => void;
   setActiveByokProvider: (provider: ByokProviderId) => void;
-  syncNow: () => Promise<void>;
+  syncNow: (activeEpId?: string | null, activePosMs?: number | null) => Promise<void>;
   getEffectiveCategory: (channelId: string, fallback: string) => string;
 }
 
@@ -89,14 +81,7 @@ const AppStateContext = createContext<AppStateContextValue | null>(null);
 
 export function AppStateProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<LocalPersistedState>(() => loadInitialState());
-  const [firestoreRadios, setFirestoreRadios] = useState<RadioStation[]>([]);
-  const [firestoreChannels, setFirestoreChannels] = useState<PodcastChannel[]>([]);
-  const [downloadedMap, setDownloadedMap] = useState<Record<string, OfflineAudioMeta>>({});
-  const [downloadingIds, setDownloadingIds] = useState<Record<string, boolean>>({});
-  const [user, setUser] = useState<User | null>(null);
-  const [syncStatus, setSyncStatus] = useState('Apenas local');
   const [toast, setToast] = useState<string | null>(null);
-  const syncTimerRef = useRef<number | null>(null);
   const toastTimerRef = useRef<number | null>(null);
 
   const showToast = useCallback((msg: string) => {
@@ -106,98 +91,40 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const byok = useByokVaultState(showToast);
-
-  useEffect(() => {
-    const apply = () => {
-      const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
-      document.documentElement.dataset.theme =
-        state.themePreference === 'system'
-          ? prefersDark
-            ? 'dark'
-            : 'light'
-          : state.themePreference;
-    };
-    apply();
-    if (state.themePreference === 'system') {
-      const mq = window.matchMedia('(prefers-color-scheme: dark)');
-      mq.addEventListener('change', apply);
-      return () => mq.removeEventListener('change', apply);
-    }
-    return undefined;
-  }, [state.themePreference]);
-
-  useEffect(() => {
-    try {
-      window.localStorage.setItem(LOCAL_STATE_KEY, JSON.stringify(state));
-    } catch {
-      // Ignore quota errors.
-    }
-  }, [state]);
-
-  useEffect(() => {
-    listDownloadedMeta().then((list) => {
-      const map: Record<string, OfflineAudioMeta> = {};
-      list.forEach((item) => {
-        map[item.episodeId] = item;
-      });
-      setDownloadedMap(map);
-    });
-    fetchCuratedRadiosFromFirestore().then(setFirestoreRadios);
-    fetchCuratedFeedsFromFirestore().then(setFirestoreChannels);
-  }, []);
-
-  useEffect(() => {
-    return subscribeAuthUser(async (u) => {
-      setUser(u);
-      if (!u) {
-        setSyncStatus('Apenas local');
-        return;
-      }
-      setSyncStatus('A sincronizar...');
-      try {
-        const remote = await loadUserBackup(u.uid);
-        if (remote) setState((prev) => mergeRemoteBackup(prev, remote));
-        setSyncStatus('Sincronizado');
-      } catch {
-        setSyncStatus('Erro ao sincronizar');
-      }
-    });
-  }, []);
-
-  useEffect(() => {
-    if (!user) return;
-    if (syncTimerRef.current) window.clearTimeout(syncTimerRef.current);
-    syncTimerRef.current = window.setTimeout(() => {
-      saveUserBackup(user.uid, buildBackupPayload(state))
-        .then(() => setSyncStatus('Sincronizado'))
-        .catch(() => setSyncStatus('Falha ao guardar na nuvem'));
-    }, 2500);
-    return () => {
-      if (syncTimerRef.current) window.clearTimeout(syncTimerRef.current);
-    };
-  }, [state, user]);
+  const orgActions = useOrganizationActions(setState, showToast);
+  const cloud = useOfflineAndSync(state, setState, showToast);
 
   const allRadios = useMemo(() => {
     const map = new Map<string, RadioStation>();
-    [...CURATED_RADIOS, ...firestoreRadios, ...state.customRadios].forEach((r) => map.set(r.id, r));
+    [...CURATED_RADIOS, ...cloud.firestoreRadios, ...state.customRadios].forEach((r) =>
+      map.set(r.id, r)
+    );
     return Array.from(map.values());
-  }, [firestoreRadios, state.customRadios]);
+  }, [cloud.firestoreRadios, state.customRadios]);
 
   const allChannels = useMemo(() => {
     const map = new Map<string, PodcastChannel>();
-    [...CURATED_CHANNELS, ...firestoreChannels, ...state.subscribedChannels].forEach((c) =>
+    [...CURATED_CHANNELS, ...cloud.firestoreChannels, ...state.subscribedChannels].forEach((c) =>
       map.set(c.id, c)
     );
     return Array.from(map.values());
-  }, [firestoreChannels, state.subscribedChannels]);
+  }, [cloud.firestoreChannels, state.subscribedChannels]);
 
   const setThemePreference = useCallback((themePreference: ThemePreference) => {
     setState((prev) => ({ ...prev, themePreference }));
   }, []);
 
-  const setForYouFilter = useCallback((forYouCountry: string, forYouCategory: string) => {
-    setState((prev) => ({ ...prev, forYouCountry, forYouCategory }));
-  }, []);
+  const setForYouFilter = useCallback(
+    (forYouCountry: string, forYouCategory: string, forYouLanguage?: string) => {
+      setState((prev) => ({
+        ...prev,
+        forYouCountry,
+        forYouCategory,
+        forYouLanguage: forYouLanguage ?? prev.forYouLanguage,
+      }));
+    },
+    []
+  );
 
   const setCategoryOverride = useCallback(
     (channelId: string, category: string) => {
@@ -258,10 +185,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
 
   const addCustomRadio = useCallback(
     (station: Omit<RadioStation, 'id' | 'isCustom'>) => {
-      if (!isSafeHttpUrl(station.streamUrl)) {
-        showToast('URL de stream inválida.');
-        return;
-      }
+      if (!isSafeHttpUrl(station.streamUrl)) return showToast('URL de stream inválida.');
       const created: RadioStation = {
         ...station,
         id: `custom_${Date.now().toString(36)}`,
@@ -306,6 +230,14 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
     [showToast]
   );
 
+  const mergeEpisodes = useCallback((incoming: PodcastEpisode[]) => {
+    setState((prev) => {
+      const seen = new Set(prev.episodes.map((e) => e.id));
+      const added = incoming.filter((e) => !seen.has(e.id));
+      return added.length > 0 ? { ...prev, episodes: [...added, ...prev.episodes] } : prev;
+    });
+  }, []);
+
   const importRssFeed = useCallback(
     async (feedUrl: string, country?: string, category?: string) => {
       const parsed = await fetchAndParseRss(feedUrl, { country, category });
@@ -347,37 +279,6 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
     setState((prev) => ({ ...prev, bookmarks: prev.bookmarks.filter((b) => b.id !== bookmarkId) }));
   }, []);
 
-  const downloadEpisode = useCallback(
-    async (episode: PodcastEpisode) => {
-      setDownloadingIds((prev) => ({ ...prev, [episode.id]: true }));
-      try {
-        const res = await fetchWithCorsFallback(episode.audioUrl);
-        if (!res.ok) throw new Error('Falha ao transferir áudio.');
-        const meta = await saveAudioBlob(episode.id, await res.blob());
-        setDownloadedMap((prev) => ({ ...prev, [episode.id]: meta }));
-        showToast('Episódio guardado offline.');
-      } catch {
-        showToast('Não foi possível descarregar o episódio.');
-      } finally {
-        setDownloadingIds((prev) => ({ ...prev, [episode.id]: false }));
-      }
-    },
-    [showToast]
-  );
-
-  const removeDownload = useCallback(
-    async (episodeId: string) => {
-      await deleteAudioBlob(episodeId);
-      setDownloadedMap((prev) => {
-        const next = { ...prev };
-        delete next[episodeId];
-        return next;
-      });
-      showToast('Download removido.');
-    },
-    [showToast]
-  );
-
   const recordProgress = useCallback((episodeId: string, positionMs: number) => {
     setState((prev) => ({
       ...prev,
@@ -403,28 +304,13 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       skipIntroMs?: number;
       skipOutroMs?: number;
       autoPlayNext?: boolean;
-    }) => {
-      setState((prev) => ({ ...prev, ...prefs }));
-    },
+    }) => setState((prev) => ({ ...prev, ...prefs })),
     []
   );
 
   const setDefaultExportOptions = useCallback((defaultExportOptions: StudyExportOptions) => {
     setState((prev) => ({ ...prev, defaultExportOptions }));
   }, []);
-
-  const syncNow = useCallback(async () => {
-    if (!user) return;
-    setSyncStatus('A sincronizar...');
-    try {
-      await saveUserBackup(user.uid, buildBackupPayload(state));
-      setSyncStatus('Sincronizado');
-      showToast('Backup sincronizado com Firestore.');
-    } catch {
-      setSyncStatus('Erro ao sincronizar');
-      showToast('Falha na sincronização.');
-    }
-  }, [showToast, state, user]);
 
   const getEffectiveCategory = useCallback(
     (channelId: string, fallback: string) => state.categoryOverrides[channelId] || fallback,
@@ -437,12 +323,15 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
         state,
         allRadios,
         allChannels,
-        downloadedMap,
-        downloadingIds,
-        user,
-        syncStatus,
+        downloadedMap: cloud.downloadedMap,
+        downloadingIds: cloud.downloadingIds,
+        user: cloud.user,
+        syncStatus: cloud.syncStatus,
         toast,
+        handoffCandidate: cloud.handoffCandidate,
+        dismissHandoff: cloud.dismissHandoff,
         ...byok,
+        ...orgActions,
         showToast,
         setThemePreference,
         setForYouFilter,
@@ -454,15 +343,16 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
         removeCustomRadio,
         toggleSubscribeChannel,
         importRssFeed,
+        mergeEpisodes,
         addBookmark,
         removeBookmark,
-        downloadEpisode,
-        removeDownload,
+        downloadEpisode: cloud.downloadEpisode,
+        removeDownload: cloud.removeDownload,
         recordProgress,
         markCompleted,
         setPlaybackPrefs,
         setDefaultExportOptions,
-        syncNow,
+        syncNow: cloud.syncNow,
         getEffectiveCategory,
       }}
     >

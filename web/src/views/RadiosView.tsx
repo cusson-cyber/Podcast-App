@@ -1,11 +1,26 @@
 import { useMemo, useState } from 'react';
-import { Bookmark, BookmarkCheck, Filter, LayoutGrid, List, Pause, Play, Plus } from 'lucide-react';
+import {
+  Bookmark,
+  BookmarkCheck,
+  Heart,
+  LayoutGrid,
+  List,
+  Pause,
+  Play,
+  Plus,
+  SlidersHorizontal,
+} from 'lucide-react';
+import { FeaturedRadiosCarousel, RadioNowPlayingHero } from '../components/RadioHubWidgets';
 import { AddRadioModal, RadioFilterModal } from '../components/RadioModals';
 import { useAppState } from '../services/appState';
 import { useAudioEngine } from '../services/audioEngine';
 import type { RadioStation } from '../types/models';
 
-export function RadiosView() {
+export function RadiosView({
+  onOpenRadioDetail,
+}: {
+  onOpenRadioDetail?: (radioId: string) => void;
+} = {}) {
   const { allRadios, state, toggleFavoriteRadio, addCustomRadio } = useAppState();
   const { currentItem, isPlaying, isBuffering, playRadio, togglePlayPause } = useAudioEngine();
 
@@ -15,6 +30,18 @@ export function RadiosView() {
   const [categoryFilter, setCategoryFilter] = useState('Todos');
   const [showAddModal, setShowAddModal] = useState(false);
   const [showFilterModal, setShowFilterModal] = useState(false);
+
+  const activeRadio: RadioStation | undefined =
+    currentItem?.kind === 'radio'
+      ? currentItem.station
+      : allRadios.find((r) => r.id === state.favoriteRadioIds[0]) ?? allRadios[0];
+
+  const isCurrentStation = (stationId: string) =>
+    currentItem?.kind === 'radio' && currentItem.station.id === stationId;
+
+  const isRadioPlaying = (stationId: string) => isCurrentStation(stationId) && isPlaying;
+  const heroPlaying = activeRadio ? isRadioPlaying(activeRadio.id) : false;
+  const heroBuffering = activeRadio ? isCurrentStation(activeRadio.id) && isBuffering : false;
 
   const countries = useMemo(
     () => ['Todos', ...Array.from(new Set(allRadios.map((r) => r.region)))],
@@ -38,17 +65,6 @@ export function RadiosView() {
     });
   }, [allRadios, categoryFilter, countryFilter, segment, state.favoriteRadioIds]);
 
-  const activeRadio: RadioStation | undefined =
-    currentItem?.kind === 'radio'
-      ? currentItem.station
-      : allRadios.find((r) => r.id === state.favoriteRadioIds[0]) ?? allRadios[0];
-
-  const isRadioPlaying = (stationId: string) =>
-    currentItem?.kind === 'radio' && currentItem.station.id === stationId && isPlaying;
-
-  const isCurrentStation = (stationId: string) =>
-    currentItem?.kind === 'radio' && currentItem.station.id === stationId;
-
   const handleToggleStation = (station: RadioStation) => {
     if (isCurrentStation(station.id)) togglePlayPause();
     else playRadio(station);
@@ -58,132 +74,97 @@ export function RadiosView() {
 
   return (
     <div>
-      {/* Industrial-minimalist header with 4 uniform >= 48px action buttons */}
-      <header className="page-header">
+      {/* Android RadiosTopBar replica */}
+      <header className="page-header" style={{ marginBottom: 10 }}>
         <div>
-          <h1 className="page-title">Rádios</h1>
-          <p className="page-subtitle">
-            <span className="live-dot" aria-hidden="true" />
-            <span>{allRadios.length} estações disponíveis</span>
+          <h1 className="page-title" style={{ display: 'flex', alignItems: 'center', gap: 7, fontSize: 24 }}>
+            <span>Rádios</span>
+            <span
+              className="live-dot"
+              aria-hidden="true"
+              style={{
+                width: 7,
+                height: 7,
+                background: heroPlaying ? 'var(--primary)' : 'color-mix(in srgb, var(--primary) 45%, transparent)',
+              }}
+            />
+          </h1>
+          <p className="page-subtitle" style={{ fontSize: 11 }}>
+            <span>{allRadios.length} estações globais</span>
           </p>
         </div>
 
-        <div className="radios-toolbar">
+        <div style={{ display: 'flex', alignItems: 'center' }}>
           <button
             type="button"
-            className="icon-btn-uniform"
+            className="android-icon-btn"
             onClick={() => setShowAddModal(true)}
             aria-label="Adicionar estação de rádio"
             data-testid="radios_add_btn"
           >
-            <Plus size={20} />
+            <span className="android-icon-btn-box circular">
+              <Plus size={19} />
+            </span>
           </button>
           <button
             type="button"
-            className={`icon-btn-uniform${hasActiveFilter ? ' active' : ''}`}
+            className={`android-icon-btn${hasActiveFilter ? ' active' : ''}`}
             onClick={() => setShowFilterModal(true)}
             aria-label="Filtrar por país e categoria"
             data-testid="radios_filter_btn"
           >
-            <Filter size={18} />
+            <span className="android-icon-btn-box">
+              <SlidersHorizontal size={18} />
+              {hasActiveFilter && <span className="android-icon-dot" />}
+            </span>
           </button>
           <button
             type="button"
-            className={`icon-btn-uniform${segment === 'mine' ? ' active' : ''}`}
+            className={`android-icon-btn${segment === 'mine' ? ' active' : ''}`}
             onClick={() => setSegment((s) => (s === 'mine' ? 'explore' : 'mine'))}
             aria-label="Atalho de favoritas"
             data-testid="radios_fav_btn"
           >
-            <Bookmark size={18} />
+            <span className="android-icon-btn-box">
+              <Heart size={18} fill={segment === 'mine' ? 'currentColor' : 'none'} />
+              {(segment === 'mine' || state.favoriteRadioIds.length > 0) && (
+                <span className="android-icon-dot" />
+              )}
+            </span>
           </button>
           <button
             type="button"
-            className="icon-btn-uniform"
+            className="android-icon-btn"
             onClick={() => setViewMode((m) => (m === 'grid' ? 'list' : 'grid'))}
             aria-label={viewMode === 'grid' ? 'Mudar para vista de lista' : 'Mudar para vista de grelha'}
             data-testid="radios_view_toggle_btn"
           >
-            {viewMode === 'grid' ? <List size={20} /> : <LayoutGrid size={20} />}
+            <span className="android-icon-btn-box">
+              {viewMode === 'grid' ? <List size={19} /> : <LayoutGrid size={19} />}
+            </span>
           </button>
         </div>
       </header>
 
-      {/* Compact EM DIRETO Hero Card with linear signal bar */}
       {activeRadio && (
-        <section className="radio-hero" aria-label="Estação em direto">
-          <img
-            src={activeRadio.imageUrl || '/icon.svg'}
-            alt={activeRadio.name}
-            className="radio-hero-art"
-            onError={(e) => {
-              e.currentTarget.src = '/icon.svg';
-            }}
-          />
-          <div style={{ flex: 1, minWidth: 0 }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 3 }}>
-              <span className="live-dot" aria-hidden="true" />
-              <span style={{ fontSize: 11, fontWeight: 800, color: 'var(--live-red)', letterSpacing: '0.06em' }}>
-                EM DIRETO
-              </span>
-            </div>
-            <div style={{ fontSize: 17, fontWeight: 800 }} className="truncate-1">
-              {activeRadio.name}
-            </div>
-            <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 2 }} className="truncate-1">
-              {activeRadio.region} · {activeRadio.category}
-            </div>
-            <div className="signal-bar" style={{ marginTop: 10 }}>
-              <div
-                className={`signal-bar-fill${
-                  isCurrentStation(activeRadio.id) && isBuffering ? ' indeterminate' : ''
-                }`}
-                style={{
-                  width:
-                    isCurrentStation(activeRadio.id) && isBuffering
-                      ? undefined
-                      : isRadioPlaying(activeRadio.id)
-                      ? '100%'
-                      : '22%',
-                }}
-              />
-            </div>
-          </div>
-
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-            <button
-              type="button"
-              className="touch-target"
-              onClick={() => handleToggleStation(activeRadio)}
-              aria-label={isRadioPlaying(activeRadio.id) ? 'Pausar rádio' : 'Ouvir rádio em direto'}
-              data-testid="radio_hero_play_btn"
-              style={{
-                borderRadius: 'var(--radius-full)',
-                background: 'var(--live-red)',
-                color: '#ffffff',
-              }}
-            >
-              {isRadioPlaying(activeRadio.id) ? <Pause size={20} /> : <Play size={20} />}
-            </button>
-            <button
-              type="button"
-              className="touch-target"
-              onClick={() => toggleFavoriteRadio(activeRadio.id)}
-              aria-label="Guardar estação nas favoritas"
-              style={{
-                color: state.favoriteRadioIds.includes(activeRadio.id)
-                  ? 'var(--primary)'
-                  : 'var(--text-secondary)',
-              }}
-            >
-              {state.favoriteRadioIds.includes(activeRadio.id) ? (
-                <BookmarkCheck size={18} />
-              ) : (
-                <Bookmark size={18} />
-              )}
-            </button>
-          </div>
-        </section>
+        <RadioNowPlayingHero
+          radio={activeRadio}
+          isPlaying={heroPlaying}
+          isBuffering={heroBuffering}
+          isFavorite={state.favoriteRadioIds.includes(activeRadio.id)}
+          onToggleFavorite={() => toggleFavoriteRadio(activeRadio.id)}
+          onTogglePlay={() => handleToggleStation(activeRadio)}
+          onOpenDetails={onOpenRadioDetail ? () => onOpenRadioDetail(activeRadio.id) : undefined}
+        />
       )}
+
+      <FeaturedRadiosCarousel
+        radios={allRadios}
+        isCurrentStation={isCurrentStation}
+        isPlaying={isPlaying}
+        onToggleStation={handleToggleStation}
+        onOpenDetails={onOpenRadioDetail}
+      />
 
       {/* Segmented Control */}
       <div className="segmented" role="tablist" aria-label="Secções de rádio">
@@ -225,15 +206,19 @@ export function RadiosView() {
               <article
                 key={station.id}
                 className="radio-card"
-                style={{ borderColor: playing ? 'var(--live-red)' : undefined }}
+                style={{
+                  borderColor: playing ? 'var(--primary)' : undefined,
+                  cursor: onOpenRadioDetail ? 'pointer' : 'default',
+                }}
+                onClick={() => onOpenRadioDetail?.(station.id)}
                 data-testid={`radio_card_${station.id}`}
               >
                 <img
-                  src={station.imageUrl || '/icon.svg'}
+                  src={station.imageUrl || '/lydracast-icon.jpg'}
                   alt={station.name}
                   className="radio-card-art"
                   onError={(e) => {
-                    e.currentTarget.src = '/icon.svg';
+                    e.currentTarget.src = '/lydracast-icon.jpg';
                   }}
                 />
                 <div style={{ fontSize: 13, fontWeight: 700 }} className="truncate-1">
@@ -242,19 +227,31 @@ export function RadiosView() {
                 <div style={{ fontSize: 11, color: 'var(--text-secondary)' }} className="truncate-1">
                   {station.region} · {station.category}
                 </div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <div
+                  style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}
+                  onClick={(e) => e.stopPropagation()}
+                >
                   <button
                     type="button"
                     className="touch-target"
                     onClick={() => handleToggleStation(station)}
                     aria-label={playing ? `Pausar ${station.name}` : `Ouvir ${station.name}`}
-                    style={{
-                      color: playing ? 'var(--live-red)' : 'var(--text-primary)',
-                      borderRadius: 'var(--radius-full)',
-                      border: '1px solid var(--outline)',
-                    }}
                   >
-                    {playing ? <Pause size={18} /> : <Play size={18} />}
+                    <span
+                      style={{
+                        width: 34,
+                        height: 34,
+                        borderRadius: 'var(--radius-full)',
+                        background: playing ? 'var(--primary)' : 'var(--bg)',
+                        border: `0.5px solid ${playing ? 'var(--primary)' : 'var(--outline-hairline)'}`,
+                        color: playing ? '#ffffff' : 'var(--text-primary)',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                      }}
+                    >
+                      {playing ? <Pause size={16} /> : <Play size={16} />}
+                    </span>
                   </button>
                   <button
                     type="button"
@@ -279,14 +276,19 @@ export function RadiosView() {
               <article
                 key={station.id}
                 className="radio-list-row"
-                style={{ borderColor: playing ? 'var(--live-red)' : undefined }}
+                style={{
+                  borderColor: playing ? 'var(--primary)' : undefined,
+                  cursor: onOpenRadioDetail ? 'pointer' : 'default',
+                }}
+                onClick={() => onOpenRadioDetail?.(station.id)}
+                data-testid={`radio_row_${station.id}`}
               >
                 <img
-                  src={station.imageUrl || '/icon.svg'}
+                  src={station.imageUrl || '/lydracast-icon.jpg'}
                   alt={station.name}
                   className="radio-list-art"
                   onError={(e) => {
-                    e.currentTarget.src = '/icon.svg';
+                    e.currentTarget.src = '/lydracast-icon.jpg';
                   }}
                 />
                 <div style={{ flex: 1, minWidth: 0 }}>
@@ -300,7 +302,10 @@ export function RadiosView() {
                 <button
                   type="button"
                   className="touch-target"
-                  onClick={() => toggleFavoriteRadio(station.id)}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    toggleFavoriteRadio(station.id);
+                  }}
                   aria-label="Alternar favorita"
                   style={{ color: fav ? 'var(--primary)' : 'var(--text-secondary)' }}
                 >
@@ -309,9 +314,12 @@ export function RadiosView() {
                 <button
                   type="button"
                   className="touch-target"
-                  onClick={() => handleToggleStation(station)}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    handleToggleStation(station);
+                  }}
                   aria-label={playing ? `Pausar ${station.name}` : `Ouvir ${station.name}`}
-                  style={{ color: playing ? 'var(--live-red)' : 'var(--primary)' }}
+                  style={{ color: playing ? 'var(--primary)' : 'var(--text-primary)' }}
                 >
                   {playing ? <Pause size={20} /> : <Play size={20} />}
                 </button>

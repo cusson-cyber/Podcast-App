@@ -215,7 +215,7 @@ export function EpisodeDetailView({
       {/* Square Artwork & Metadata */}
       <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', textAlign: 'center', gap: 10 }}>
         <img
-          src={episode.creatorAvatar || '/icon.svg'}
+          src={episode.creatorAvatar || '/lydracast-icon.jpg'}
           alt={episode.title}
           style={{
             width: 'min(220px, 60vw)',

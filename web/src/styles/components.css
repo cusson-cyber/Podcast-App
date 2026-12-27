@@ -53,8 +53,9 @@
 .card {
   background: var(--surface);
   border: var(--border-hairline);
-  border-radius: var(--radius-md);
+  border-radius: 16px;
   padding: 14px;
+  box-shadow: var(--card-shadow);
 }
 
 .card-interactive {
@@ -111,8 +112,8 @@
 .icon-btn-uniform {
   width: 48px;
   height: 48px;
-  border-radius: var(--radius-md);
-  border: 1px solid var(--outline);
+  border-radius: 12px;
+  border: 0.75px solid var(--outline-hairline);
   background: var(--surface);
   color: var(--text-primary);
   display: inline-flex;
@@ -122,7 +123,7 @@
 }
 
 .icon-btn-uniform.active {
-  background: var(--secondary);
+  background: color-mix(in srgb, var(--primary) 14%, transparent);
   border-color: var(--primary);
   color: var(--primary);
 }
@@ -143,7 +144,7 @@
   min-height: 48px;
   padding: 0 14px;
   border-radius: var(--radius-full);
-  border: 1px solid var(--outline);
+  border: 0.75px solid var(--outline-hairline);
   background: var(--surface);
   color: var(--text-primary);
   font-size: 12px;
@@ -167,7 +168,7 @@
   display: grid;
   grid-template-columns: 1fr 1fr;
   background: var(--surface);
-  border: 1px solid var(--outline);
+  border: 0.75px solid var(--outline-hairline);
   border-radius: var(--radius-md);
   padding: 4px;
   gap: 4px;
@@ -183,7 +184,7 @@
 }
 
 .segmented button.active {
-  background: var(--secondary);
+  background: color-mix(in srgb, var(--primary) 14%, transparent);
   color: var(--primary);
 }
 
@@ -222,22 +223,24 @@
 
 .radio-hero {
   display: flex;
-  gap: 14px;
+  gap: 12px;
   align-items: center;
   background: var(--surface);
-  border: 1px solid var(--outline);
-  border-radius: var(--radius-lg);
-  padding: 14px;
+  border: 0.75px solid var(--outline-hairline);
+  border-radius: 16px;
+  padding: 12px;
   margin-bottom: 16px;
+  box-shadow: var(--card-shadow);
 }
 
 .radio-hero-art {
-  width: 82px;
-  height: 82px;
-  border-radius: 14px;
+  width: 58px;
+  height: 58px;
+  border-radius: 12px;
   object-fit: cover;
   flex-shrink: 0;
-  background: var(--surface-elevated);
+  background: var(--bg);
+  border: 0.5px solid var(--outline-hairline);
 }
 
 .radio-grid {
@@ -260,13 +263,14 @@
 
 .radio-card {
   background: var(--surface);
-  border: 0.75px solid var(--outline);
-  border-radius: var(--radius-md);
+  border: 0.5px solid var(--outline-hairline);
+  border-radius: 14px;
   padding: 10px;
   display: flex;
   flex-direction: column;
   gap: 8px;
   min-width: 0;
+  box-shadow: var(--card-shadow);
 }
 
 .radio-card-art {
@@ -275,6 +279,7 @@
   border-radius: 10px;
   object-fit: cover;
   background: var(--surface-elevated);
+  border: 0.5px solid var(--outline-soft);
 }
 
 .radio-list {
@@ -288,9 +293,10 @@
   align-items: center;
   gap: 12px;
   background: var(--surface);
-  border: 0.75px solid var(--outline);
-  border-radius: var(--radius-md);
+  border: 0.5px solid var(--outline-hairline);
+  border-radius: 14px;
   padding: 8px 10px;
+  box-shadow: var(--card-shadow);
 }
 
 .radio-list-art {

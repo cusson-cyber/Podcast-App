@@ -10,7 +10,7 @@
   width: 100%;
   max-width: 1120px;
   margin: 0 auto;
-  padding: calc(var(--safe-top) + 14px) calc(16px + var(--safe-right)) calc(var(--nav-bottom-h) + var(--mini-player-h) + var(--safe-bottom) + 28px) calc(16px + var(--safe-left));
+  padding: calc(var(--safe-top) + 12px) calc(16px + var(--safe-right)) calc(var(--nav-bottom-h) + var(--mini-player-h) + var(--safe-bottom) + 28px) calc(16px + var(--safe-left));
 }
 
 .app-main.no-player {
@@ -21,7 +21,7 @@
   padding-top: calc(var(--safe-top) + 8px);
 }
 
-/* Mobile Bottom Nav (< 600px) */
+/* Mobile Bottom Nav (< 600px) — Exact Android M3 NavigationBar */
 .bottom-nav-wrap {
   position: fixed;
   left: 0;
@@ -29,7 +29,7 @@
   bottom: 0;
   z-index: 40;
   background: var(--surface);
-  border-top: 0.5px solid var(--outline);
+  border-top: 0.5px solid var(--outline-hairline);
   padding-bottom: var(--safe-bottom);
   padding-left: var(--safe-left);
   padding-right: var(--safe-right);
@@ -50,26 +50,34 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 3px;
+  gap: 2px;
   color: var(--text-secondary);
   font-size: 10px;
-  font-weight: 600;
+  font-weight: 500;
   border-radius: var(--radius-md);
-  transition: color 160ms ease, background 160ms ease;
+  transition: color 180ms ease, background 180ms ease;
 }
 
 .nav-item .nav-pill {
-  width: 48px;
-  height: 28px;
-  border-radius: var(--radius-full);
+  width: 56px;
+  height: 30px;
+  border-radius: 16px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  transition: background 160ms ease;
+  transition: background 180ms ease;
+}
+
+/* Phone (< 600px): compact Android icon-only bar */
+@media (max-width: 599px) {
+  .bottom-nav .nav-item .nav-label {
+    display: none;
+  }
 }
 
 .nav-item.active {
-  color: var(--primary);
+  color: var(--play);
+  font-weight: 700;
 }
 
 .nav-item.active .nav-pill {
@@ -85,24 +93,25 @@
   display: none;
 }
 
-/* Mini Player Dock */
+/* Mini Player Dock — Exact Android MiniPlayer.kt */
 .mini-player-dock {
   position: fixed;
   left: 0;
   right: 0;
   bottom: calc(var(--nav-bottom-h) + var(--safe-bottom));
   z-index: 45;
-  padding: 0 calc(8px + var(--safe-right)) 6px calc(8px + var(--safe-left));
+  padding: 0 calc(12px + var(--safe-right)) 6px calc(12px + var(--safe-left));
   pointer-events: none;
 }
 
 .mini-player-card {
   pointer-events: auto;
-  max-width: 720px;
+  max-width: 680px;
   margin: 0 auto;
   background: var(--surface);
-  border: 1px solid var(--outline);
-  border-radius: var(--radius-md);
+  border: 1px solid var(--outline-hairline);
+  border-radius: 16px;
+  box-shadow: var(--floating-shadow);
   overflow: hidden;
   cursor: pointer;
 }
@@ -110,12 +119,12 @@
 .mini-player-progress-track {
   width: 100%;
   height: 3px;
-  background: var(--outline);
+  background: var(--outline-hairline);
 }
 
 .mini-player-progress-fill {
   height: 100%;
-  background: var(--primary);
+  background: var(--play);
   transition: width 180ms linear;
 }
 
@@ -123,8 +132,8 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 6px 8px 6px 10px;
-  min-height: 58px;
+  padding: 6px 4px 6px 10px;
+  min-height: 60px;
 }
 
 .mini-player-art {
@@ -134,6 +143,7 @@
   object-fit: cover;
   flex-shrink: 0;
   background: var(--surface-elevated);
+  border: 0.5px solid var(--outline-soft);
 }
 
 .mini-player-meta {
@@ -141,13 +151,14 @@
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 1px;
 }
 
 .mini-player-title {
   font-size: 13px;
   font-weight: 700;
   color: var(--text-primary);
+  line-height: 1.25;
 }
 
 .mini-player-sub {
@@ -155,16 +166,51 @@
   color: var(--text-secondary);
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
 }
 
 .mini-player-actions {
   display: flex;
   align-items: center;
+  gap: 2px;
   flex-shrink: 0;
 }
 
-/* Large Portrait Tablets (>= 600px and < 1024px) — Pocket Casts style centered scaled bar */
+.mini-play-circle {
+  width: 38px;
+  height: 38px;
+  border-radius: var(--radius-full);
+  background: var(--play);
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 3px 10px rgba(255, 0, 0, 0.35);
+}
+
+.mini-queue-btn {
+  position: relative;
+}
+
+.mini-queue-badge {
+  position: absolute;
+  top: 7px;
+  right: 5px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: var(--radius-full);
+  background: var(--primary);
+  color: #ffffff;
+  font-size: 9px;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+}
+
+/* Large Portrait Tablets (>= 600px and < 1024px) — Pocket Casts style centered bar */
 @media (min-width: 600px) and (max-width: 1023px) {
   :root {
     --nav-bottom-h: 76px;
@@ -181,13 +227,13 @@
   }
 
   .nav-item {
-    font-size: 12px;
+    font-size: 11px;
     gap: 4px;
   }
 
   .nav-item .nav-pill {
     width: 60px;
-    height: 34px;
+    height: 32px;
   }
 
   .mini-player-dock {
@@ -195,8 +241,12 @@
   }
 }
 
-/* Desktop (>= 1024px) — Side Rail + Centered Workspace */
+/* Desktop (>= 1024px) — Android LydraCast Split Workspace Sidebar */
 @media (min-width: 1024px) {
+  :root {
+    --rail-w: 244px;
+  }
+
   .app-shell {
     flex-direction: row;
   }
@@ -214,51 +264,97 @@
     bottom: 0;
     width: var(--rail-w);
     background: var(--surface);
-    border-right: 1px solid var(--outline);
-    padding: calc(16px + var(--safe-top)) 8px calc(16px + var(--safe-bottom));
-    align-items: center;
-    justify-content: space-between;
+    border-right: 1px solid var(--outline-hairline);
+    padding: calc(16px + var(--safe-top)) 12px calc(16px + var(--safe-bottom));
+    align-items: stretch;
+    justify-content: flex-start;
+    gap: 8px;
+    overflow-y: auto;
     z-index: 42;
   }
 
   .rail-brand {
     display: flex;
-    flex-direction: column;
+    flex-direction: row;
     align-items: center;
-    gap: 6px;
-    color: var(--primary);
-    font-weight: 800;
-    font-size: 11px;
+    gap: 10px;
+    padding: 4px 8px 14px;
+    color: var(--text-primary);
+    border-bottom: 0.75px solid var(--outline-hairline);
+  }
+
+  .rail-brand-title {
+    font-weight: 900;
+    font-size: 15px;
     letter-spacing: 0.04em;
+    line-height: 1.1;
+  }
+
+  .rail-brand-sub {
+    font-size: 9px;
+    font-weight: 800;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--primary);
+    margin-top: 2px;
+  }
+
+  .rail-group-label {
+    font-size: 10px;
+    font-weight: 800;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--text-secondary);
+    padding: 10px 10px 4px;
   }
 
   .rail-nav {
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    gap: 2px;
     width: 100%;
-    align-items: center;
+    align-items: stretch;
   }
 
   .rail-nav .nav-item {
-    width: 72px;
-    min-height: 58px;
-    font-size: 11px;
-    padding: 6px 4px;
+    width: 100%;
+    min-height: 44px;
+    flex-direction: row;
+    justify-content: flex-start;
+    gap: 10px;
+    font-size: 13px;
+    font-weight: 600;
+    padding: 0 10px;
+  }
+
+  .rail-nav .nav-item .nav-pill {
+    width: 30px;
+    height: 30px;
+    border-radius: 10px;
+  }
+
+  .rail-nav .nav-item.active {
+    background: var(--secondary);
+    color: var(--play);
+    font-weight: 700;
+  }
+
+  .rail-nav .nav-item.active .nav-pill {
+    background: transparent;
   }
 
   .app-main {
     margin-left: var(--rail-w);
     max-width: calc(100% - var(--rail-w));
-    padding: 24px 36px calc(var(--mini-player-h) + 40px);
+    padding: 22px 32px calc(var(--mini-player-h) + 42px);
   }
 
   .app-main.no-player {
-    padding-bottom: 40px;
+    padding-bottom: 42px;
   }
 
   .app-main > * {
-    max-width: 1160px;
+    max-width: 1120px;
     margin-left: auto;
     margin-right: auto;
   }
@@ -270,7 +366,7 @@
   }
 
   .mini-player-card {
-    max-width: 1160px;
+    max-width: 1120px;
   }
 }
 
@@ -290,6 +386,7 @@
   padding: 6px 8px 6px 16px;
   font-size: 13px;
   font-weight: 600;
+  box-shadow: var(--floating-shadow);
   max-width: calc(100vw - 24px);
 }
 

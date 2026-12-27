@@ -239,6 +239,29 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
+  if (urlObj.pathname === '/env-config.js') {
+    const runtimeConfig = {
+      apiKey: process.env.VITE_FIREBASE_API_KEY || '',
+      authDomain: process.env.VITE_FIREBASE_AUTH_DOMAIN || '',
+      projectId: process.env.VITE_FIREBASE_PROJECT_ID || '',
+      storageBucket: process.env.VITE_FIREBASE_STORAGE_BUCKET || '',
+      messagingSenderId: process.env.VITE_FIREBASE_MESSAGING_SENDER_ID || '',
+      appId: process.env.VITE_FIREBASE_APP_ID || '',
+      databaseId: process.env.VITE_FIREBASE_DATABASE_ID || '',
+    };
+    const hasAny = Boolean(runtimeConfig.apiKey || runtimeConfig.projectId || runtimeConfig.appId);
+    const body = hasAny
+      ? `window.__LYDRA_FIREBASE_CONFIG__ = ${JSON.stringify(runtimeConfig)};\n`
+      : 'window.__LYDRA_FIREBASE_CONFIG__ = window.__LYDRA_FIREBASE_CONFIG__ || {};\n';
+    res.writeHead(200, {
+      'Content-Type': 'text/javascript; charset=utf-8',
+      'Cache-Control': 'no-cache',
+      'X-Content-Type-Options': 'nosniff',
+    });
+    res.end(body);
+    return;
+  }
+
   if (urlObj.pathname === '/api/proxy') {
     await handleProxy(req, res, urlObj);
     return;

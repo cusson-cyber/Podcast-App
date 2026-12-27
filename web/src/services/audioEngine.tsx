@@ -7,9 +7,10 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import type { PlayableItem, PodcastEpisode, RadioStation } from '../types/models';
+import type { AudioEffectsConfig, PlayableItem, PodcastEpisode, RadioStation } from '../types/models';
 import { getAudioBlob } from './offlineStore';
 import { buildProxyUrl, isSafeHttpUrl } from './rssAndProxy';
+import { DEFAULT_AUDIO_EFFECTS, WebAudioDsp } from './webAudioEngine';
 
 interface AudioContextValue {
   currentItem: PlayableItem | null;
@@ -20,12 +21,17 @@ interface AudioContextValue {
   playbackSpeed: number;
   isMuted: boolean;
   errorText: string | null;
+  effects: AudioEffectsConfig;
+  sleepTimerRemainingSec: number | null;
   playEpisode: (episode: PodcastEpisode, startMs?: number) => Promise<void>;
   playRadio: (station: RadioStation) => void;
   togglePlayPause: () => void;
   seekToMs: (ms: number) => void;
   seekByMs: (deltaMs: number) => void;
   setPlaybackSpeed: (speed: number) => void;
+  setEffects: (next: AudioEffectsConfig) => void;
+  setSleepTimerMinutes: (minutes: number | null) => void;
+  getSignalLevel: () => number;
   toggleMute: () => void;
   stopAndClear: () => void;
 }
@@ -35,22 +41,31 @@ const AudioEngineContext = createContext<AudioContextValue | null>(null);
 interface AudioEngineProviderProps {
   children: ReactNode;
   initialSpeed: number;
+  skipIntroMs: number;
+  skipOutroMs: number;
   onProgress?: (episodeId: string, positionMs: number, durationMs: number) => void;
   onEpisodeEnded?: (episodeId: string) => void;
+  onListeningTick?: (topic: string, deltaMinutes: number) => void;
   onSpeedChanged?: (speed: number) => void;
 }
 
 export function AudioEngineProvider({
   children,
   initialSpeed,
+  skipIntroMs,
+  skipOutroMs,
   onProgress,
   onEpisodeEnded,
+  onListeningTick,
   onSpeedChanged,
 }: AudioEngineProviderProps) {
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const dspRef = useRef<WebAudioDsp | null>(null);
   const blobUrlRef = useRef<string | null>(null);
   const retryRadioCountRef = useRef(0);
   const currentItemRef = useRef<PlayableItem | null>(null);
+  const lastListenTickRef = useRef<number>(Date.now());
+  const outroSkippedRef = useRef<boolean>(false);
 
   const [currentItem, setCurrentItem] = useState<PlayableItem | null>(null);
   const [isPlaying, setIsPlaying] = useState(false);
@@ -60,11 +75,49 @@ export function AudioEngineProvider({
   const [playbackSpeed, setPlaybackSpeedState] = useState(initialSpeed || 1);
   const [isMuted, setIsMuted] = useState(false);
   const [errorText, setErrorText] = useState<string | null>(null);
+  const [effects, setEffectsState] = useState<AudioEffectsConfig>(DEFAULT_AUDIO_EFFECTS);
+  const [sleepTimerRemainingSec, setSleepTimerRemainingSec] = useState<number | null>(null);
 
   useEffect(() => {
     setPlaybackSpeedState(initialSpeed || 1);
-    if (audioRef.current) audioRef.current.playbackRate = initialSpeed || 1;
+    if (audioRef.current && currentItemRef.current?.kind === 'episode') {
+      audioRef.current.playbackRate = initialSpeed || 1;
+    }
   }, [initialSpeed]);
+
+  const ensureDsp = useCallback(() => {
+    const audio = audioRef.current;
+    if (!audio) return null;
+    if (!dspRef.current) dspRef.current = new WebAudioDsp();
+    const ok = dspRef.current.attach(audio);
+    if (ok) {
+      dspRef.current.resumeIfSuspended();
+      dspRef.current.applyEffects(effects);
+    }
+    return ok ? dspRef.current : null;
+  }, [effects]);
+
+  const setEffects = useCallback(
+    (next: AudioEffectsConfig) => {
+      setEffectsState(next);
+      if (next.enabled) {
+        const dsp = ensureDsp();
+        dsp?.applyEffects(next);
+      } else {
+        dspRef.current?.applyEffects(next);
+        if (audioRef.current && currentItemRef.current?.kind === 'episode') {
+          audioRef.current.playbackRate = playbackSpeed;
+        }
+      }
+    },
+    [ensureDsp, playbackSpeed]
+  );
+
+  const getSignalLevel = useCallback(() => {
+    if (!isPlaying) return 0;
+    const val = dspRef.current?.getRmsLevel() ?? -1;
+    return val;
+  }, [isPlaying]);
 
   const revokeBlobUrl = useCallback(() => {
     if (blobUrlRef.current) {
@@ -95,12 +148,15 @@ export function AudioEngineProvider({
       setIsBuffering(true);
       revokeBlobUrl();
       retryRadioCountRef.current = 0;
+      outroSkippedRef.current = false;
+      lastListenTickRef.current = Date.now();
 
+      const effectiveStart = startMs > 0 ? startMs : skipIntroMs > 0 ? skipIntroMs : 0;
       const item: PlayableItem = { kind: 'episode', episode };
       currentItemRef.current = item;
       setCurrentItem(item);
       setDurationMs(episode.fullDurationMs || 0);
-      setPositionMs(startMs);
+      setPositionMs(effectiveStart);
       updateMediaSession(item);
 
       try {
@@ -116,8 +172,9 @@ export function AudioEngineProvider({
         }
 
         audio.playbackRate = playbackSpeed;
-        audio.currentTime = Math.max(0, startMs / 1000);
+        audio.currentTime = Math.max(0, effectiveStart / 1000);
         await audio.play();
+        if (effects.enabled) ensureDsp();
       } catch (err) {
         setIsBuffering(false);
         setIsPlaying(false);
@@ -126,7 +183,7 @@ export function AudioEngineProvider({
         );
       }
     },
-    [playbackSpeed, revokeBlobUrl, updateMediaSession]
+    [effects.enabled, ensureDsp, playbackSpeed, revokeBlobUrl, skipIntroMs, updateMediaSession]
   );
 
   const playRadio = useCallback(
@@ -141,6 +198,7 @@ export function AudioEngineProvider({
       setIsBuffering(true);
       revokeBlobUrl();
       retryRadioCountRef.current = 0;
+      lastListenTickRef.current = Date.now();
 
       const item: PlayableItem = { kind: 'radio', station };
       currentItemRef.current = item;
@@ -167,6 +225,7 @@ export function AudioEngineProvider({
     const audio = audioRef.current;
     if (!audio || !currentItemRef.current) return;
     if (audio.paused) {
+      lastListenTickRef.current = Date.now();
       audio.play().catch(() => {
         setErrorText('Interaja com o leitor para retomar a reprodução.');
       });
@@ -208,6 +267,11 @@ export function AudioEngineProvider({
     [onSpeedChanged]
   );
 
+  const setSleepTimerMinutes = useCallback((minutes: number | null) => {
+    if (!minutes || minutes <= 0) setSleepTimerRemainingSec(null);
+    else setSleepTimerRemainingSec(Math.round(minutes * 60));
+  }, []);
+
   const toggleMute = useCallback(() => {
     const audio = audioRef.current;
     if (!audio) return;
@@ -229,10 +293,50 @@ export function AudioEngineProvider({
     setIsBuffering(false);
     setPositionMs(0);
     setDurationMs(0);
+    setSleepTimerRemainingSec(null);
     setErrorText(null);
   }, [revokeBlobUrl]);
 
-  // Attach persistent MediaSession handlers and desktop keyboard shortcuts.
+  // Sleep timer countdown.
+  useEffect(() => {
+    if (sleepTimerRemainingSec === null) return undefined;
+    if (sleepTimerRemainingSec <= 0) {
+      audioRef.current?.pause();
+      setSleepTimerRemainingSec(null);
+      return undefined;
+    }
+    const id = window.setTimeout(
+      () => setSleepTimerRemainingSec((prev) => (prev !== null ? prev - 1 : null)),
+      1000
+    );
+    return () => window.clearTimeout(id);
+  }, [sleepTimerRemainingSec]);
+
+  // Listening stats tick every 15s while playing.
+  useEffect(() => {
+    if (!isPlaying) return undefined;
+    const id = window.setInterval(() => {
+      const item = currentItemRef.current;
+      if (!item) return;
+      const now = Date.now();
+      const elapsedMin = (now - lastListenTickRef.current) / 60000;
+      lastListenTickRef.current = now;
+      if (elapsedMin > 0 && elapsedMin < 2) {
+        const topic = item.kind === 'episode' ? item.episode.topic : item.station.category;
+        onListeningTick?.(topic, elapsedMin);
+      }
+      // Gentle silence acceleration when Web Audio Skip Silence is enabled.
+      if (effects.enabled && effects.skipSilence && item.kind === 'episode' && audioRef.current) {
+        const lvl = dspRef.current?.getRmsLevel() ?? -1;
+        if (lvl >= 0) {
+          audioRef.current.playbackRate = lvl < 0.04 ? Math.min(3, playbackSpeed * 1.65) : playbackSpeed;
+        }
+      }
+    }, 15000);
+    return () => window.clearInterval(id);
+  }, [effects.enabled, effects.skipSilence, isPlaying, onListeningTick, playbackSpeed]);
+
+  // Keyboard shortcuts & MediaSession handlers.
   useEffect(() => {
     if ('mediaSession' in navigator) {
       navigator.mediaSession.setActionHandler('play', () => audioRef.current?.play().catch(() => undefined));
@@ -271,7 +375,10 @@ export function AudioEngineProvider({
   }, [seekByMs, toggleMute, togglePlayPause]);
 
   useEffect(() => {
-    return () => revokeBlobUrl();
+    return () => {
+      revokeBlobUrl();
+      dspRef.current?.dispose();
+    };
   }, [revokeBlobUrl]);
 
   return (
@@ -285,12 +392,17 @@ export function AudioEngineProvider({
         playbackSpeed,
         isMuted,
         errorText,
+        effects,
+        sleepTimerRemainingSec,
         playEpisode,
         playRadio,
         togglePlayPause,
         seekToMs,
         seekByMs,
         setPlaybackSpeed,
+        setEffects,
+        setSleepTimerMinutes,
+        getSignalLevel,
         toggleMute,
         stopAndClear,
       }}
@@ -303,6 +415,7 @@ export function AudioEngineProvider({
           setIsPlaying(true);
           setIsBuffering(false);
           setErrorText(null);
+          lastListenTickRef.current = Date.now();
         }}
         onPause={() => setIsPlaying(false)}
         onWaiting={() => setIsBuffering(true)}
@@ -321,13 +434,20 @@ export function AudioEngineProvider({
           const dur = Number.isFinite(el.duration) ? Math.round(el.duration * 1000) : durationMs;
           setPositionMs(pos);
           onProgress?.(item.episode.id, pos, dur);
+          if (
+            skipOutroMs > 0 &&
+            dur > skipOutroMs + 5000 &&
+            pos >= dur - skipOutroMs &&
+            !outroSkippedRef.current
+          ) {
+            outroSkippedRef.current = true;
+            onEpisodeEnded?.(item.episode.id);
+          }
         }}
         onEnded={() => {
           const item = currentItemRef.current;
           setIsPlaying(false);
-          if (item?.kind === 'episode') {
-            onEpisodeEnded?.(item.episode.id);
-          }
+          if (item?.kind === 'episode') onEpisodeEnded?.(item.episode.id);
         }}
         onError={() => {
           const item = currentItemRef.current;

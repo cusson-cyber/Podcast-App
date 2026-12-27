@@ -1,5 +1,5 @@
-const CACHE_NAME = 'lydra-shell-v1';
-const SHELL_ASSETS = ['/', '/index.html', '/manifest.json', '/icon.svg'];
+const CACHE_NAME = 'lydracast-shell-v2';
+const SHELL_ASSETS = ['/', '/index.html', '/manifest.json', '/icon.svg', '/lydracast-icon.jpg'];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(

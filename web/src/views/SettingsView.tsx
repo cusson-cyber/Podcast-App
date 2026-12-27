@@ -265,6 +265,30 @@ export function SettingsView({ onBack }: SettingsViewProps) {
             ))}
           </select>
         </label>
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+          <label style={{ display: 'grid', gap: 4, fontSize: 12, fontWeight: 600 }}>
+            Saltar introdução (seg)
+            <input
+              className="input-field"
+              type="number"
+              min={0}
+              max={300}
+              value={Math.round(state.skipIntroMs / 1000)}
+              onChange={(e) => setPlaybackPrefs({ skipIntroMs: Math.max(0, Number(e.target.value) || 0) * 1000 })}
+            />
+          </label>
+          <label style={{ display: 'grid', gap: 4, fontSize: 12, fontWeight: 600 }}>
+            Saltar final (seg)
+            <input
+              className="input-field"
+              type="number"
+              min={0}
+              max={300}
+              value={Math.round(state.skipOutroMs / 1000)}
+              onChange={(e) => setPlaybackPrefs({ skipOutroMs: Math.max(0, Number(e.target.value) || 0) * 1000 })}
+            />
+          </label>
+        </div>
       </div>
 
       {/* Default Export Preferences */}
@@ -309,7 +333,7 @@ export function SettingsView({ onBack }: SettingsViewProps) {
           <div style={{ display: 'grid', gap: 8 }}>
             <div style={{ fontSize: 13, fontWeight: 700 }}>{user.email || user.displayName}</div>
             <div style={{ display: 'flex', gap: 8 }}>
-              <button type="button" className="btn-primary" onClick={syncNow}>
+              <button type="button" className="btn-primary" onClick={() => syncNow()}>
                 Sincronizar agora
               </button>
               <button type="button" className="btn-secondary" onClick={() => signOutAccount()}>

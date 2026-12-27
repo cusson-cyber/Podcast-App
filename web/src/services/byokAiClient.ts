@@ -118,7 +118,7 @@ export async function testByokConnection(entry: ByokProviderEntry): Promise<stri
   const reply = await generateText(
     entry,
     'Responda apenas com "OK" em uma palavra.',
-    'Teste de ligação da Lydra.'
+    'Teste de ligação da LydraCast.'
   );
   return reply.slice(0, 40);
 }
@@ -212,6 +212,23 @@ export async function translateText(
     entry,
     `Traduz o texto fielmente para ${targetLanguage}. Devolve apenas a tradução.`,
     text.slice(0, 12000),
+    signal
+  );
+}
+
+export async function generateDailyBriefing(
+  episodes: PodcastEpisode[],
+  override?: ByokProviderEntry,
+  signal?: AbortSignal
+): Promise<string> {
+  const entry = requireEntry(override);
+  const digest = episodes.slice(0, 5).map((ep, idx) =>
+    `${idx + 1}. ${ep.title} (${ep.creatorName}, ${ep.topic}, ${ep.country}): ${ep.description.slice(0, 260)}`
+  ).join('\n');
+  return generateText(
+    entry,
+    'És o editor-chefe de um briefing matinal de podcasts em português. Resume os episódios em secções curtas e claras, indicando por que vale a pena ouvir cada um.',
+    `Prepara um Briefing Diário conciso com base nestes episódios:\n\n${digest}`,
     signal
   );
 }

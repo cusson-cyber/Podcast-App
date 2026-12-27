@@ -22,16 +22,34 @@ import { isSafeHttpUrl } from './rssAndProxy';
 
 const DEFAULT_DB_ID = 'ai-studio-android-castflow-2cf60e4d-808f-4ed3-9bf3-32aa5a569c2a';
 
+interface RuntimeFirebaseConfig {
+  apiKey?: string;
+  authDomain?: string;
+  projectId?: string;
+  storageBucket?: string;
+  messagingSenderId?: string;
+  appId?: string;
+  databaseId?: string;
+}
+
+const runtimeCfg: RuntimeFirebaseConfig =
+  (typeof window !== 'undefined' &&
+    (window as unknown as { __LYDRA_FIREBASE_CONFIG__?: RuntimeFirebaseConfig })
+      .__LYDRA_FIREBASE_CONFIG__) ||
+  {};
+
 const firebaseConfig = {
-  apiKey: import.meta.env.VITE_FIREBASE_API_KEY ?? '',
-  authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN ?? '',
-  projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID ?? '',
-  storageBucket: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET ?? '',
-  messagingSenderId: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID ?? '',
-  appId: import.meta.env.VITE_FIREBASE_APP_ID ?? '',
+  apiKey: runtimeCfg.apiKey || import.meta.env.VITE_FIREBASE_API_KEY || '',
+  authDomain: runtimeCfg.authDomain || import.meta.env.VITE_FIREBASE_AUTH_DOMAIN || '',
+  projectId: runtimeCfg.projectId || import.meta.env.VITE_FIREBASE_PROJECT_ID || '',
+  storageBucket: runtimeCfg.storageBucket || import.meta.env.VITE_FIREBASE_STORAGE_BUCKET || '',
+  messagingSenderId:
+    runtimeCfg.messagingSenderId || import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID || '',
+  appId: runtimeCfg.appId || import.meta.env.VITE_FIREBASE_APP_ID || '',
 };
 
-const databaseId = import.meta.env.VITE_FIREBASE_DATABASE_ID || DEFAULT_DB_ID;
+const databaseId =
+  runtimeCfg.databaseId || import.meta.env.VITE_FIREBASE_DATABASE_ID || DEFAULT_DB_ID;
 
 export const isFirebaseConfigured = Boolean(
   firebaseConfig.apiKey && firebaseConfig.projectId && firebaseConfig.appId
@@ -49,6 +67,14 @@ function ensureFirebase(): { auth: Auth; db: Firestore } | null {
     dbInstance = getFirestore(appInstance, databaseId);
   }
   return { auth: authInstance!, db: dbInstance! };
+}
+
+export function getFirebaseDb(): Firestore | null {
+  return ensureFirebase()?.db ?? null;
+}
+
+export function getFirebaseAuth(): Auth | null {
+  return ensureFirebase()?.auth ?? null;
 }
 
 export function subscribeAuthUser(callback: (user: User | null) => void): () => void {
@@ -77,20 +103,19 @@ export async function signOutAccount(): Promise<void> {
 export async function loadUserBackup(uid: string): Promise<Partial<UserBackupPayload> | null> {
   const fb = ensureFirebase();
   if (!fb) return null;
-  const ref = doc(fb.db, 'users', uid);
-  const snap = await getDoc(ref);
+  const snap = await getDoc(doc(fb.db, 'users', uid));
   if (!snap.exists()) return null;
   return snap.data() as Partial<UserBackupPayload>;
 }
 
 /**
- * Saves strictly non-secret user preferences and playback metadata.
+ * Saves strictly non-secret user preferences, smart folders, stats, and handoff metadata.
  * BYOK AI keys are NEVER accepted or written to Firestore.
  */
 export async function saveUserBackup(uid: string, payload: UserBackupPayload): Promise<void> {
   const fb = ensureFirebase();
   if (!fb) return;
-  const cleanPayload: UserBackupPayload = {
+  const cleanPayload = {
     subscribedPodcastIds: payload.subscribedPodcastIds,
     subscribedChannels: payload.subscribedChannels,
     episodeProgress: payload.episodeProgress,
@@ -100,12 +125,27 @@ export async function saveUserBackup(uid: string, payload: UserBackupPayload): P
     completedEpisodeIds: payload.completedEpisodeIds,
     queue: payload.queue,
     bookmarks: payload.bookmarks,
-    themePreference: payload.themePreference,
-    playbackSpeed: payload.playbackSpeed,
-    skipIntroMs: payload.skipIntroMs,
-    skipOutroMs: payload.skipOutroMs,
-    autoPlayNext: payload.autoPlayNext,
-    lastUpdated: payload.lastUpdated,
+    smartFolders: payload.smartFolders,
+    smartFolderCrossRefs: payload.smartFolderCrossRefs,
+    collectionFolders: payload.collectionFolders,
+    listeningStats: payload.listeningStats,
+    streakDays: Math.trunc(Number(payload.streakDays) || 0),
+    lastStreakDateMs: Math.trunc(Number(payload.lastStreakDateMs) || 0),
+    activeEpisodeId: payload.activeEpisodeId ?? null,
+    lastPlaybackPositionMs:
+      payload.lastPlaybackPositionMs != null
+        ? Math.trunc(Number(payload.lastPlaybackPositionMs))
+        : null,
+    activePlaybackUpdatedAt:
+      payload.activePlaybackUpdatedAt != null
+        ? Math.trunc(Number(payload.activePlaybackUpdatedAt))
+        : null,
+    themePreference: String(payload.themePreference || 'system').toUpperCase(),
+    playbackSpeed: Math.min(4.0, Math.max(0.25, Number(payload.playbackSpeed) || 1.0)),
+    skipIntroMs: Math.trunc(Number(payload.skipIntroMs) || 0),
+    skipOutroMs: Math.trunc(Number(payload.skipOutroMs) || 0),
+    autoPlayNext: Boolean(payload.autoPlayNext),
+    lastUpdated: Math.trunc(Number(payload.lastUpdated) || Date.now()),
     lastDeviceId: payload.lastDeviceId,
     lastDeviceName: payload.lastDeviceName,
   };

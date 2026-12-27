@@ -24,10 +24,15 @@ export function ForYouView({ onOpenEpisode, onOpenSettings }: ForYouViewProps) {
       const matchCat =
         state.forYouCategory === 'Todos' ||
         effectiveCat.toLowerCase() === state.forYouCategory.toLowerCase();
-      return matchCountry && matchCat;
+      const matchLang =
+        !state.forYouLanguage ||
+        state.forYouLanguage === 'Todas' ||
+        ep.language.toUpperCase() === state.forYouLanguage.toUpperCase();
+      return matchCountry && matchCat && matchLang;
     });
-  }, [getEffectiveCategory, state.episodes, state.forYouCategory, state.forYouCountry]);
+  }, [getEffectiveCategory, state.episodes, state.forYouCategory, state.forYouCountry, state.forYouLanguage]);
 
+  const languages = ['Todas', 'PT', 'EN', 'FR'];
   const items = filtered.slice(0, visibleCount);
 
   return (
@@ -60,12 +65,33 @@ export function ForYouView({ onOpenEpisode, onOpenSettings }: ForYouViewProps) {
             type="button"
             className={`chip${state.forYouCountry === country ? ' selected' : ''}`}
             onClick={() => {
-              setForYouFilter(country, state.forYouCategory);
+              setForYouFilter(country, state.forYouCategory, state.forYouLanguage);
               setVisibleCount(10);
             }}
             data-testid={`foryou_country_${country}`}
           >
             {country}
+          </button>
+        ))}
+      </div>
+
+      {/* Independent Language Filter */}
+      <div className="section-label" style={{ marginTop: 8 }}>
+        Idioma
+      </div>
+      <div className="chip-row" style={{ marginBottom: 10 }}>
+        {languages.map((lang) => (
+          <button
+            key={lang}
+            type="button"
+            className={`chip${(state.forYouLanguage || 'Todas') === lang ? ' selected' : ''}`}
+            onClick={() => {
+              setForYouFilter(state.forYouCountry, state.forYouCategory, lang);
+              setVisibleCount(10);
+            }}
+            data-testid={`foryou_lang_${lang}`}
+          >
+            {lang}
           </button>
         ))}
       </div>
@@ -81,7 +107,7 @@ export function ForYouView({ onOpenEpisode, onOpenSettings }: ForYouViewProps) {
             type="button"
             className={`chip${state.forYouCategory === category ? ' selected' : ''}`}
             onClick={() => {
-              setForYouFilter(state.forYouCountry, category);
+              setForYouFilter(state.forYouCountry, category, state.forYouLanguage);
               setVisibleCount(10);
             }}
             data-testid={`foryou_cat_${category}`}
@@ -94,12 +120,12 @@ export function ForYouView({ onOpenEpisode, onOpenSettings }: ForYouViewProps) {
       {items.length === 0 ? (
         <div className="card" style={{ textAlign: 'center', padding: 28 }}>
           <p style={{ margin: '0 0 12px', color: 'var(--text-secondary)', fontSize: 14 }}>
-            Nenhum episódio corresponde à combinação {state.forYouCountry} + {state.forYouCategory}.
+            Nenhum episódio corresponde à combinação {state.forYouCountry} + {state.forYouLanguage || 'Todas'} + {state.forYouCategory}.
           </p>
           <button
             type="button"
             className="btn-secondary"
-            onClick={() => setForYouFilter('Todos', 'Todos')}
+            onClick={() => setForYouFilter('Todos', 'Todos', 'Todas')}
           >
             Limpar filtros
           </button>

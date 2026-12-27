@@ -1,0 +1,302 @@
+/* Android LydraCast Visual Identity Components */
+
+/* Circular/Rounded Action Buttons matching RadiosHeaderComponents.kt */
+.android-icon-btn {
+  width: 48px;
+  height: 48px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+  flex-shrink: 0;
+}
+
+.android-icon-btn-box {
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  background: var(--surface);
+  border: 0.5px solid var(--outline-hairline);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-primary);
+  position: relative;
+  transition: background 150ms ease, border-color 150ms ease, color 150ms ease;
+}
+
+.android-icon-btn-box.circular {
+  border-radius: var(--radius-full);
+}
+
+.android-icon-btn.active .android-icon-btn-box {
+  background: color-mix(in srgb, var(--primary) 14%, transparent);
+  border: 1px solid var(--primary);
+  color: var(--primary);
+}
+
+.android-icon-dot {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 6px;
+  height: 6px;
+  border-radius: var(--radius-full);
+  background: var(--primary);
+}
+
+/* Android Podcasts Quick-Access Shortcut Chips */
+.quick-chip-wrap {
+  min-height: 48px;
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+.quick-chip {
+  height: 36px;
+  padding: 0 12px;
+  border-radius: 18px;
+  font-size: 11px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+  color: var(--text-primary);
+  border: 1px solid var(--outline-hairline);
+  background: var(--surface);
+  transition: background 160ms ease, border-color 160ms ease;
+}
+
+.quick-chip.coral {
+  background: color-mix(in srgb, var(--primary) 11%, transparent);
+  border-color: color-mix(in srgb, var(--primary) 32%, transparent);
+}
+
+.quick-chip.live {
+  background: color-mix(in srgb, var(--live-red) 11%, transparent);
+  border-color: color-mix(in srgb, var(--live-red) 32%, transparent);
+}
+
+.quick-chip.selected {
+  background: color-mix(in srgb, var(--primary) 18%, transparent);
+  border-color: var(--primary);
+  color: var(--primary);
+}
+
+.quick-chip-divider {
+  width: 1px;
+  height: 20px;
+  background: var(--outline-hairline);
+  align-self: center;
+  flex-shrink: 0;
+}
+
+@keyframes lydra-pulse-dot {
+  0%, 100% { transform: scale(0.75); opacity: 0.7; }
+  50% { transform: scale(1.2); opacity: 1; }
+}
+
+.pulsing-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: var(--radius-full);
+  background: var(--live-red);
+  animation: lydra-pulse-dot 1.7s ease-in-out infinite;
+  flex-shrink: 0;
+}
+
+/* Android 12-Segment Linear Signal Bar (RadioHubComponents.kt) */
+.radio-segments {
+  display: grid;
+  grid-template-columns: repeat(12, 1fr);
+  gap: 3px;
+  width: 100%;
+  height: 3px;
+}
+
+.radio-segment {
+  height: 100%;
+  border-radius: 2px;
+  background: var(--outline-hairline);
+  transition: background 160ms linear;
+}
+
+.radio-segment.lit {
+  background: var(--primary);
+}
+
+/* Android Radio Featured Carousel */
+.radio-featured-card {
+  width: 224px;
+  flex-shrink: 0;
+  background: var(--surface);
+  border: 0.5px solid var(--outline-hairline);
+  border-radius: 14px;
+  padding: 10px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+}
+
+.radio-featured-card.active {
+  border: 1px solid var(--primary);
+}
+
+/* Android Profile Hero Header (ProfileHeroAndStatsSection.kt) */
+.profile-hero {
+  position: relative;
+  min-height: 208px;
+  border-radius: 20px;
+  overflow: hidden;
+  background: var(--surface);
+  border: 0.5px solid var(--outline-hairline);
+  margin-bottom: 14px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 44px 16px 22px;
+}
+
+.profile-hero-ambient {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(circle at 50% 62%, color-mix(in srgb, var(--primary) 28%, transparent), transparent 62%);
+}
+
+.profile-hero-ambient-art {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 180px;
+  height: 180px;
+  object-fit: cover;
+  border-radius: 28px;
+  transform: translate(-50%, -50%) rotate(-8deg) scale(1.45);
+  opacity: 0.2;
+  filter: blur(12px);
+  pointer-events: none;
+}
+
+.profile-hero-fade {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 76px;
+  background: linear-gradient(transparent, var(--surface));
+  pointer-events: none;
+}
+
+.profile-hero-topbar {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 14px;
+  z-index: 2;
+}
+
+.profile-watermark {
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: 0.22em;
+  color: color-mix(in srgb, var(--text-primary) 34%, transparent);
+}
+
+.profile-avatar-frame {
+  position: relative;
+  width: 78px;
+  height: 78px;
+  border-radius: 24px;
+  border: 2px solid color-mix(in srgb, var(--primary) 42%, transparent);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 2;
+}
+
+.profile-avatar-inner {
+  width: 68px;
+  height: 68px;
+  border-radius: 20px;
+  background: var(--bg);
+  border: 2px solid color-mix(in srgb, var(--primary) 62%, transparent);
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--primary);
+  font-size: 24px;
+  font-weight: 900;
+}
+
+.profile-streak-badge {
+  position: absolute;
+  bottom: -4px;
+  right: -10px;
+  padding: 3px 8px;
+  border-radius: 8px;
+  background: var(--streak-amber);
+  border: 2px solid var(--surface);
+  color: #ffffff;
+  font-size: 10px;
+  font-weight: 900;
+  box-shadow: 0 3px 8px rgba(0, 0, 0, 0.25);
+  z-index: 3;
+}
+
+.profile-top-tag {
+  margin-top: 8px;
+  padding: 4px 10px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--primary) 15%, transparent);
+  border: 0.5px solid color-mix(in srgb, var(--primary) 35%, transparent);
+  color: var(--primary);
+  font-size: 9px;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  z-index: 2;
+  max-width: 90%;
+}
+
+/* Android Profile Stat Card (ProfileStatCard.kt) */
+.android-stat-card {
+  background: var(--surface);
+  border: 0.5px solid var(--outline-hairline);
+  border-radius: 12px;
+  padding: 10px 8px;
+  text-align: center;
+  box-shadow: var(--card-shadow);
+}
+
+.android-stat-val {
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.android-stat-label {
+  font-size: 9px;
+  font-weight: 600;
+  color: var(--primary);
+  margin-top: 2px;
+}
+
+.radio-live-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 9px;
+  font-weight: 900;
+  letter-spacing: 0.1em;
+  color: var(--primary);
+}

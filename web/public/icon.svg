@@ -1,7 +1,9 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Lydra">
-  <rect width="512" height="512" rx="112" fill="#0F0F11"/>
-  <circle cx="256" cy="256" r="144" fill="none" stroke="#FF5A5F" stroke-width="34"/>
-  <path d="M214 186v140l118-70z" fill="#FF5A5F"/>
-  <rect x="136" y="384" width="240" height="22" rx="11" fill="#F5F5F7" opacity="0.22"/>
-  <rect x="136" y="384" width="136" height="22" rx="11" fill="#FF5A5F"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="LydraCast">
+  <rect width="512" height="512" rx="112" fill="#FBFBFB"/>
+  <path d="M132 284v-28c0-68.5 55.5-124 124-124s124 55.5 124 124v28" fill="none" stroke="#1F242D" stroke-width="34" stroke-linecap="round"/>
+  <rect x="98" y="252" width="58" height="122" rx="28" fill="#1F242D" transform="rotate(-10 127 313)"/>
+  <rect x="356" y="252" width="58" height="122" rx="28" fill="#1F242D" transform="rotate(10 385 313)"/>
+  <rect x="148" y="264" width="12" height="96" rx="6" fill="#FBFBFB" transform="rotate(-10 154 312)"/>
+  <rect x="352" y="264" width="12" height="96" rx="6" fill="#FBFBFB" transform="rotate(10 358 312)"/>
+  <path d="M196 312h16l14-36 16 62 18-92 18 112 16-66 12 20h14" fill="none" stroke="#FF2A2A" stroke-width="18" stroke-linecap="round" stroke-linejoin="round"/>
 </svg>
