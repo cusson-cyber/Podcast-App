@@ -233,16 +233,41 @@ export interface LiveMessageDoc {
   createdAtMs: number;
 }
 
+export type SyncStateKind = 'local' | 'syncing' | 'synced' | 'offline' | 'error';
+
+export interface SubscribedChannelSummary {
+  feedUrl: string;
+  title: string;
+  imageUrl: string;
+  description: string;
+  category: string;
+  language: string;
+}
+
+export interface ActiveEpisodeSnapshot {
+  id: string;
+  title: string;
+  creatorName: string;
+  creatorAvatar: string;
+  audioUrl: string;
+  feedUrl: string;
+  topic: string;
+  fullDurationMs: number;
+  description: string;
+  chaptersUrl: string;
+}
+
 export interface PlaybackHandoffCandidate {
   episodeId: string;
   positionMs: number;
   updatedAtMs: number;
   deviceName: string;
+  snapshotEpisode?: PodcastEpisode;
 }
 
 export interface UserBackupPayload {
   subscribedPodcastIds: string[];
-  subscribedChannels: PodcastChannel[];
+  subscribedChannels: Array<PodcastChannel | SubscribedChannelSummary>;
   episodeProgress: Record<string, number>;
   likedEpisodeIds: string[];
   savedEpisodeIds: string[];
@@ -262,6 +287,7 @@ export interface UserBackupPayload {
   activeEpisodeId?: string | null;
   lastPlaybackPositionMs?: number | null;
   activePlaybackUpdatedAt?: number | null;
+  activeEpisodeSnapshot?: ActiveEpisodeSnapshot | null;
   themePreference: ThemePreference;
   playbackSpeed: number;
   skipIntroMs: number;

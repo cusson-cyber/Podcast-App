@@ -45,6 +45,7 @@ interface AudioEngineProviderProps {
   skipOutroMs: number;
   onProgress?: (episodeId: string, positionMs: number, durationMs: number) => void;
   onEpisodeEnded?: (episodeId: string) => void;
+  onPlaybackEvent?: (event: 'pause' | 'seek', episode: PodcastEpisode, posMs: number) => void;
   onListeningTick?: (topic: string, deltaMinutes: number) => void;
   onSpeedChanged?: (speed: number) => void;
 }
@@ -56,6 +57,7 @@ export function AudioEngineProvider({
   skipOutroMs,
   onProgress,
   onEpisodeEnded,
+  onPlaybackEvent,
   onListeningTick,
   onSpeedChanged,
 }: AudioEngineProviderProps) {
@@ -238,24 +240,25 @@ export function AudioEngineProvider({
 
   const seekToMs = useCallback((ms: number) => {
     const audio = audioRef.current;
-    if (!audio || currentItemRef.current?.kind !== 'episode') return;
+    const item = currentItemRef.current;
+    if (!audio || item?.kind !== 'episode') return;
     const clamped = Math.max(0, ms);
     audio.currentTime = clamped / 1000;
     setPositionMs(clamped);
-  }, []);
+    onPlaybackEvent?.('seek', item.episode, Math.round(clamped));
+  }, [onPlaybackEvent]);
 
   const seekByMs = useCallback(
     (deltaMs: number) => {
       const audio = audioRef.current;
-      if (!audio || currentItemRef.current?.kind !== 'episode') return;
-      const next = Math.max(
-        0,
-        Math.min((audio.duration || durationMs / 1000) * 1000, audio.currentTime * 1000 + deltaMs)
-      );
+      const item = currentItemRef.current;
+      if (!audio || item?.kind !== 'episode') return;
+      const next = Math.max(0, Math.min((audio.duration || durationMs / 1000) * 1000, audio.currentTime * 1000 + deltaMs));
       audio.currentTime = next / 1000;
       setPositionMs(next);
+      onPlaybackEvent?.('seek', item.episode, Math.round(next));
     },
-    [durationMs]
+    [durationMs, onPlaybackEvent]
   );
 
   const setPlaybackSpeed = useCallback(
@@ -426,7 +429,11 @@ export function AudioEngineProvider({
           setErrorText(null);
           lastListenTickRef.current = Date.now();
         }}
-        onPause={() => setIsPlaying(false)}
+        onPause={(e) => {
+          setIsPlaying(false);
+          const item = currentItemRef.current;
+          if (item?.kind === 'episode') onPlaybackEvent?.('pause', item.episode, Math.round(e.currentTarget.currentTime * 1000));
+        }}
         onWaiting={() => setIsBuffering(true)}
         onCanPlay={() => setIsBuffering(false)}
         onLoadedMetadata={(e) => {

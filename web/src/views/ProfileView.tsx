@@ -17,7 +17,12 @@ import {
 import { StorageManagerModal } from '../components/StorageManagerModal';
 import { useAppState } from '../services/appState';
 import { BYOK_PROVIDERS } from '../services/byokVault';
-import { isFirebaseConfigured, signInWithGoogle, signOutAccount } from '../services/firebaseClient';
+import {
+  formatAuthError,
+  isFirebaseConfigured,
+  signInWithGoogle,
+  signOutAccount,
+} from '../services/firebaseClient';
 import { clearRssCache } from '../services/rssAndProxy';
 import type { AppScreen } from '../types/models';
 
@@ -29,6 +34,9 @@ export function ProfileView({ onNavigate }: ProfileViewProps) {
   const {
     state,
     user,
+    authError,
+    clearAuthError,
+    syncState,
     syncStatus,
     lastSyncedAtMs,
     syncNow,
@@ -40,6 +48,17 @@ export function ProfileView({ onNavigate }: ProfileViewProps) {
   } = useAppState();
   const [showStorage, setShowStorage] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  const [localAuthErr, setLocalAuthErr] = useState<string | null>(null);
+  const visibleAuthError = localAuthErr || authError;
+
+  const syncBadgeColor =
+    syncState === 'synced'
+      ? 'var(--success)'
+      : syncState === 'syncing'
+        ? 'var(--primary)'
+        : syncState === 'error'
+          ? 'var(--live-red)'
+          : 'var(--text-secondary)';
 
   const configuredByokCount = useMemo(
     () => BYOK_PROVIDERS.filter((p) => Boolean(byokEntries[p.id].apiKey.trim())).length,
@@ -175,19 +194,33 @@ export function ProfileView({ onNavigate }: ProfileViewProps) {
         </div>
         <div
           style={{
-            marginTop: 2,
+            marginTop: 4,
             fontSize: 11,
             color: 'var(--text-secondary)',
             display: 'inline-flex',
             alignItems: 'center',
-            gap: 5,
+            gap: 6,
             zIndex: 2,
             flexWrap: 'wrap',
             justifyContent: 'center',
           }}
         >
-          <Cloud size={12} /> {syncStatus} · {lastSyncLabel}
-          {user?.email ? ` · ${user.email}` : ''}
+          <span
+            className="chip tabular"
+            style={{
+              minHeight: 24,
+              padding: '0 8px',
+              fontSize: 10.5,
+              fontWeight: 700,
+              color: syncBadgeColor,
+              borderColor: syncBadgeColor,
+            }}
+            data-testid="profile_sync_badge"
+          >
+            <Cloud size={11} /> {syncStatus}
+          </span>
+          <span>{lastSyncLabel}</span>
+          {user?.email ? <span>· {user.email}</span> : null}
         </div>
 
         {topTopics[0] && (
@@ -209,10 +242,20 @@ export function ProfileView({ onNavigate }: ProfileViewProps) {
           {isFirebaseConfigured &&
             (user ? (
               <>
-                <button type="button" className="quick-chip coral" onClick={() => syncNow()}>
-                  Sincronizar
+                <button
+                  type="button"
+                  className="quick-chip coral"
+                  onClick={() => syncNow()}
+                  data-testid="profile_sync_now_btn"
+                >
+                  Sincronizar agora
                 </button>
-                <button type="button" className="quick-chip" onClick={() => signOutAccount()}>
+                <button
+                  type="button"
+                  className="quick-chip"
+                  onClick={() => signOutAccount()}
+                  data-testid="profile_sign_out_btn"
+                >
                   <LogOut size={14} /> Sair
                 </button>
               </>
@@ -221,16 +264,49 @@ export function ProfileView({ onNavigate }: ProfileViewProps) {
                 type="button"
                 className="btn-primary"
                 style={{ minHeight: 42, fontSize: 13, borderRadius: 12 }}
-                onClick={() =>
-                  signInWithGoogle().catch((err) =>
-                    showToast(err instanceof Error ? err.message : 'Falha no login Google.')
-                  )
-                }
+                data-testid="profile_google_signin_btn"
+                onClick={() => {
+                  setLocalAuthErr(null);
+                  clearAuthError();
+                  signInWithGoogle().catch((err) => {
+                    const msg = formatAuthError(err);
+                    setLocalAuthErr(msg);
+                    showToast(msg);
+                  });
+                }}
               >
                 Entrar com Google
               </button>
             ))}
         </div>
+
+        {!user && isFirebaseConfigured && (
+          <p style={{ margin: '8px 0 0', fontSize: 11.5, color: 'var(--text-secondary)', zIndex: 2, maxWidth: 320, textAlign: 'center', lineHeight: 1.4 }}>
+            Inicie sessão com Google para sincronizar subscrições, fila e progresso com o app Android em tempo real.
+          </p>
+        )}
+
+        {visibleAuthError && (
+          <div
+            role="alert"
+            style={{
+              marginTop: 10,
+              padding: '8px 12px',
+              borderRadius: 10,
+              border: '1px solid var(--live-red)',
+              background: 'var(--surface)',
+              color: 'var(--live-red)',
+              fontSize: 11.5,
+              lineHeight: 1.4,
+              maxWidth: 360,
+              textAlign: 'center',
+              zIndex: 2,
+            }}
+            data-testid="profile_auth_error"
+          >
+            {visibleAuthError}
+          </div>
+        )}
       </section>
 
       {/* Android ProfileStatsRow (3 compact stat cards) */}
@@ -323,8 +399,8 @@ export function ProfileView({ onNavigate }: ProfileViewProps) {
         </div>
         <div style={{ fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.4 }}>
           {configuredByokCount > 0
-            ? `${configuredByokCount} de ${BYOK_PROVIDERS.length} chave(s) configurada(s) localmente. Nunca enviadas para o Firestore.`
-            : 'Nenhuma chave configurada. As chaves ficam apenas neste navegador.'}
+            ? `${configuredByokCount} de ${BYOK_PROVIDERS.length} chave(s) guardada(s) apenas localmente neste dispositivo. Nunca enviadas para o Firestore.`
+            : 'Guardado apenas localmente neste dispositivo. Nenhuma chave configurada.'}
         </div>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
           <button

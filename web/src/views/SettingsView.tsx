@@ -4,6 +4,7 @@ import { useAppState } from '../services/appState';
 import { testByokConnection } from '../services/byokAiClient';
 import { BYOK_PROVIDERS, maskApiKey, redactSecrets } from '../services/byokVault';
 import {
+  formatAuthError,
   isFirebaseConfigured,
   signInWithGoogle,
   signOutAccount,
@@ -18,6 +19,8 @@ export function SettingsView({ onBack }: SettingsViewProps) {
   const {
     state,
     user,
+    authError,
+    clearAuthError,
     syncStatus,
     byokEntries,
     activeByokProvider,
@@ -32,6 +35,8 @@ export function SettingsView({ onBack }: SettingsViewProps) {
     syncNow,
     showToast,
   } = useAppState();
+  const [localAuthErr, setLocalAuthErr] = useState<string | null>(null);
+  const visibleAuthError = localAuthErr || authError;
 
   const hasAnyByokKey = BYOK_PROVIDERS.some((p) => Boolean(byokEntries[p.id].apiKey.trim()));
 
@@ -374,14 +379,23 @@ export function SettingsView({ onBack }: SettingsViewProps) {
           <button
             type="button"
             className="btn-primary"
-            onClick={() =>
-              signInWithGoogle().catch((err) =>
-                showToast(err instanceof Error ? err.message : 'Falha no login Google.')
-              )
-            }
+            onClick={() => {
+              setLocalAuthErr(null);
+              clearAuthError();
+              signInWithGoogle().catch((err) => {
+                const msg = formatAuthError(err);
+                setLocalAuthErr(msg);
+                showToast(msg);
+              });
+            }}
           >
             Entrar com Google
           </button>
+        )}
+        {visibleAuthError && (
+          <div style={{ fontSize: 12, color: 'var(--live-red)', lineHeight: 1.4 }} role="alert">
+            {visibleAuthError}
+          </div>
         )}
       </div>
     </div>

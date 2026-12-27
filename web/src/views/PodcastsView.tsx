@@ -21,6 +21,7 @@ import {
 import { ContinueListeningCarousel } from '../components/ContinueListeningCarousel';
 import { useAppState } from '../services/appState';
 import { useAudioEngine } from '../services/audioEngine';
+import { formatAuthError, isFirebaseConfigured, signInWithGoogle } from '../services/firebaseClient';
 import { parseOpmlFeeds } from '../services/itunesSearchService';
 import type { AppScreen, PodcastChannel, PodcastEpisode } from '../types/models';
 
@@ -39,6 +40,7 @@ export function PodcastsView({
 }: PodcastsViewProps) {
   const {
     state,
+    user,
     importRssFeed,
     createCollectionFolder,
     toggleChannelInCollection,
@@ -239,6 +241,37 @@ export function PodcastsView({
           </button>
         </span>
       </div>
+
+      {isFirebaseConfigured && !user && (
+        <div
+          className="card"
+          style={{
+            marginBottom: 14,
+            padding: 12,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 10,
+            flexWrap: 'wrap',
+          }}
+        >
+          <div style={{ fontSize: 12.5, color: 'var(--text-secondary)', flex: 1, minWidth: 180 }}>
+            <strong style={{ color: 'var(--text-primary)' }}>Sincronizar com Android:</strong>{' '}
+            entre com Google para manter subscrições, fila e progresso em tempo real.
+          </div>
+          <button
+            type="button"
+            className="btn-primary"
+            style={{ minHeight: 40, fontSize: 12.5 }}
+            data-testid="podcasts_google_signin_btn"
+            onClick={() =>
+              signInWithGoogle().catch((err) => showToast(formatAuthError(err)))
+            }
+          >
+            Entrar com Google
+          </button>
+        </div>
+      )}
 
       <ContinueListeningCarousel
         episodes={inProgressEpisodes}

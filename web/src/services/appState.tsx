@@ -18,6 +18,7 @@ import type {
   PodcastEpisode,
   RadioStation,
   StudyExportOptions,
+  SyncStateKind,
   ThemePreference,
 } from '../types/models';
 import {
@@ -39,6 +40,9 @@ interface AppStateContextValue extends OrgActions {
   downloadedMap: Record<string, OfflineAudioMeta>;
   downloadingIds: Record<string, boolean>;
   user: User | null;
+  authError: string | null;
+  clearAuthError: () => void;
+  syncState: SyncStateKind;
   syncStatus: string;
   lastSyncedAtMs: number | null;
   toast: string | null;
@@ -76,7 +80,11 @@ interface AppStateContextValue extends OrgActions {
   removeByokKey: (provider: ByokProviderId) => void;
   clearAllKeys: () => void;
   setActiveByokProvider: (provider: ByokProviderId) => void;
-  syncNow: (activeEpId?: string | null, activePosMs?: number | null) => Promise<void>;
+  flushSync: (
+    activeEp?: PodcastEpisode | string | null,
+    activePosMs?: number | null
+  ) => Promise<void>;
+  syncNow: (activeEp?: PodcastEpisode | string | null, activePosMs?: number | null) => Promise<void>;
   refreshLibrary: () => Promise<void>;
   getEffectiveCategory: (channelId: string, fallback: string) => string;
 }
@@ -85,6 +93,8 @@ const AppStateContext = createContext<AppStateContextValue | null>(null);
 
 export function AppStateProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<LocalPersistedState>(() => loadInitialState());
+  const stateRef = useRef<LocalPersistedState>(state);
+  stateRef.current = state;
   const [toast, setToast] = useState<string | null>(null);
   const toastTimerRef = useRef<number | null>(null);
 
@@ -115,7 +125,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
   }, [cloud.firestoreChannels, state.subscribedChannels]);
 
   const setThemePreference = useCallback((themePreference: ThemePreference) => {
-    setState((prev) => ({ ...prev, themePreference }));
+    setState((prev) => ({ ...prev, themePreference, lastUpdated: Date.now() }));
   }, []);
 
   const setForYouFilter = useCallback(
@@ -149,6 +159,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
         return {
           ...prev,
           queue: exists ? prev.queue.filter((id) => id !== episodeId) : [...prev.queue, episodeId],
+          lastUpdated: Date.now(),
         };
       });
     },
@@ -165,6 +176,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
           likedEpisodeIds: exists
             ? prev.likedEpisodeIds.filter((id) => id !== episodeId)
             : [episodeId, ...prev.likedEpisodeIds],
+          lastUpdated: Date.now(),
         };
       });
     },
@@ -220,18 +232,25 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
 
   const toggleSubscribeChannel = useCallback(
     (channel: PodcastChannel) => {
-      setState((prev) => {
-        const exists = prev.subscribedChannels.some((c) => c.id === channel.id);
-        showToast(exists ? 'Subscrição removida.' : `Subscrito: ${channel.title}`);
-        return {
-          ...prev,
-          subscribedChannels: exists
-            ? prev.subscribedChannels.filter((c) => c.id !== channel.id)
-            : [channel, ...prev.subscribedChannels],
-        };
-      });
+      const prev = stateRef.current;
+      const exists = prev.subscribedChannels.some(
+        (c) => c.id === channel.id || (channel.feedUrl && c.feedUrl === channel.feedUrl)
+      );
+      showToast(exists ? 'Subscrição removida.' : `Subscrito: ${channel.title}`);
+      const next: LocalPersistedState = {
+        ...prev,
+        subscribedChannels: exists
+          ? prev.subscribedChannels.filter(
+              (c) => c.id !== channel.id && (!channel.feedUrl || c.feedUrl !== channel.feedUrl)
+            )
+          : [channel, ...prev.subscribedChannels],
+        lastUpdated: Date.now(),
+      };
+      stateRef.current = next;
+      setState(next);
+      cloud.flushSync(undefined, undefined, next);
     },
-    [showToast]
+    [cloud, showToast]
   );
 
   const mergeEpisodes = useCallback((incoming: PodcastEpisode[]) => {
@@ -245,21 +264,26 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
   const importRssFeed = useCallback(
     async (feedUrl: string, country?: string, category?: string) => {
       const parsed = await fetchAndParseRss(feedUrl, { country, category });
-      setState((prev) => {
-        const existingEpIds = new Set(prev.episodes.map((e) => e.id));
-        const newEps = parsed.episodes.filter((e) => !existingEpIds.has(e.id));
-        const hasChannel = prev.subscribedChannels.some((c) => c.id === parsed.channel.id);
-        return {
-          ...prev,
-          subscribedChannels: hasChannel
-            ? prev.subscribedChannels
-            : [parsed.channel, ...prev.subscribedChannels],
-          episodes: [...newEps, ...prev.episodes],
-        };
-      });
+      const prev = stateRef.current;
+      const existingEpIds = new Set(prev.episodes.map((e) => e.id));
+      const newEps = parsed.episodes.filter((e) => !existingEpIds.has(e.id));
+      const hasChannel = prev.subscribedChannels.some(
+        (c) => c.id === parsed.channel.id || c.feedUrl === parsed.channel.feedUrl
+      );
+      const next: LocalPersistedState = {
+        ...prev,
+        subscribedChannels: hasChannel
+          ? prev.subscribedChannels
+          : [parsed.channel, ...prev.subscribedChannels],
+        episodes: [...newEps, ...prev.episodes],
+        lastUpdated: Date.now(),
+      };
+      stateRef.current = next;
+      setState(next);
+      cloud.flushSync(undefined, undefined, next);
       showToast(`Feed "${parsed.channel.title}" importado (${parsed.episodes.length} episódios).`);
     },
-    [showToast]
+    [cloud, showToast]
   );
 
   const addBookmark = useCallback(
@@ -284,23 +308,34 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const recordProgress = useCallback((episodeId: string, positionMs: number) => {
+    const now = Date.now();
     setState((prev) => ({
       ...prev,
-      episodeProgress: { ...prev.episodeProgress, [episodeId]: positionMs },
+      episodeProgress: { ...prev.episodeProgress, [episodeId]: Math.max(0, Math.trunc(positionMs)) },
       historyEpisodeIds: [episodeId, ...prev.historyEpisodeIds.filter((id) => id !== episodeId)].slice(
         0,
         60
       ),
+      lastUpdated: now,
+      activePlaybackUpdatedAt: now,
     }));
   }, []);
 
-  const markCompleted = useCallback((episodeId: string) => {
-    setState((prev) => ({
-      ...prev,
-      completedEpisodeIds: Array.from(new Set([episodeId, ...prev.completedEpisodeIds])),
-      queue: prev.queue.filter((id) => id !== episodeId),
-    }));
-  }, []);
+  const markCompleted = useCallback(
+    (episodeId: string) => {
+      const prev = stateRef.current;
+      const next: LocalPersistedState = {
+        ...prev,
+        completedEpisodeIds: Array.from(new Set([episodeId, ...prev.completedEpisodeIds])),
+        queue: prev.queue.filter((id) => id !== episodeId),
+        lastUpdated: Date.now(),
+      };
+      stateRef.current = next;
+      setState(next);
+      cloud.flushSync(null, null, next);
+    },
+    [cloud]
+  );
 
   const setPlaybackPrefs = useCallback(
     (prefs: {
@@ -308,7 +343,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       skipIntroMs?: number;
       skipOutroMs?: number;
       autoPlayNext?: boolean;
-    }) => setState((prev) => ({ ...prev, ...prefs })),
+    }) => setState((prev) => ({ ...prev, ...prefs, lastUpdated: Date.now() })),
     []
   );
 
@@ -330,6 +365,9 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
         downloadedMap: cloud.downloadedMap,
         downloadingIds: cloud.downloadingIds,
         user: cloud.user,
+        authError: cloud.authError,
+        clearAuthError: () => cloud.setAuthError(null),
+        syncState: cloud.syncState,
         syncStatus: cloud.syncStatus,
         lastSyncedAtMs: cloud.lastSyncedAtMs,
         toast,
@@ -357,6 +395,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
         markCompleted,
         setPlaybackPrefs,
         setDefaultExportOptions,
+        flushSync: cloud.flushSync,
         syncNow: cloud.syncNow,
         refreshLibrary: cloud.refreshLibrary,
         getEffectiveCategory,

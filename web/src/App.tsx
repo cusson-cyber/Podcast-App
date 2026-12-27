@@ -45,7 +45,8 @@ function LydraShell({
   const goBackToPodcasts = () => setScreen({ name: 'tab', tab: 'podcasts' });
 
   const handoffEpisode = handoffCandidate
-    ? state.episodes.find((e) => e.id === handoffCandidate.episodeId)
+    ? state.episodes.find((e) => e.id === handoffCandidate.episodeId) ??
+      handoffCandidate.snapshotEpisode
     : undefined;
 
   const detailMode =
@@ -217,7 +218,8 @@ function AudioBridge({
   updateAvailable: boolean;
   onApplyUpdate: () => void;
 }) {
-  const { state, recordProgress, markCompleted, setPlaybackPrefs, addListeningTime } = useAppState();
+  const { state, recordProgress, markCompleted, setPlaybackPrefs, addListeningTime, flushSync } =
+    useAppState();
   const [pendingNextEp, setPendingNextEp] = useState<PodcastEpisode | null>(null);
 
   const handleProgress = useCallback(
@@ -225,6 +227,14 @@ function AudioBridge({
       if (pos % 3000 < 500) recordProgress(episodeId, pos);
     },
     [recordProgress]
+  );
+
+  const handlePlaybackEvent = useCallback(
+    (_event: 'pause' | 'seek', episode: PodcastEpisode, posMs: number) => {
+      recordProgress(episode.id, posMs);
+      flushSync(episode, posMs);
+    },
+    [flushSync, recordProgress]
   );
 
   const handleEnded = useCallback(
@@ -245,10 +255,12 @@ function AudioBridge({
       skipIntroMs={state.skipIntroMs}
       skipOutroMs={state.skipOutroMs}
       onProgress={handleProgress}
+      onPlaybackEvent={handlePlaybackEvent}
       onEpisodeEnded={handleEnded}
       onListeningTick={addListeningTime}
       onSpeedChanged={(speed) => setPlaybackPrefs({ playbackSpeed: speed })}
     >
+      <VisibilitySyncFlush />
       <AutoPlayTrigger
         episode={pendingNextEp}
         onConsumed={() => setPendingNextEp(null)}
@@ -256,6 +268,31 @@ function AudioBridge({
       <LydraShell updateAvailable={updateAvailable} onApplyUpdate={onApplyUpdate} />
     </AudioEngineProvider>
   );
+}
+
+function VisibilitySyncFlush() {
+  const { flushSync, recordProgress } = useAppState();
+  const { currentItem, positionMs } = useAudioEngine();
+  useEffect(() => {
+    const flushNow = () => {
+      if (currentItem?.kind === 'episode') {
+        recordProgress(currentItem.episode.id, positionMs);
+        flushSync(currentItem.episode, positionMs);
+      } else {
+        flushSync();
+      }
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') flushNow();
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('pagehide', flushNow);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('pagehide', flushNow);
+    };
+  }, [currentItem, flushSync, positionMs, recordProgress]);
+  return null;
 }
 
 function AutoPlayTrigger({

@@ -28,6 +28,12 @@ import {
   saveByokEntries,
 } from './byokVault';
 import { SMART_FOLDER_TEMPLATES } from './smartFolderEngine';
+import {
+  getCanonicalPodcastId,
+  normalizeRemoteChannel,
+  toActiveEpisodeSnapshot,
+  toSubscribedChannelSummary,
+} from './syncService';
 
 export const LOCAL_STATE_KEY = 'lydra_web_state_v2';
 
@@ -60,6 +66,8 @@ export interface LocalPersistedState {
   skipOutroMs: number;
   autoPlayNext: boolean;
   defaultExportOptions: StudyExportOptions;
+  lastUpdated: number;
+  activePlaybackUpdatedAt: number;
 }
 
 const DEFAULT_EXPORT_OPTS: StudyExportOptions = {
@@ -127,6 +135,8 @@ export function loadInitialState(): LocalPersistedState {
     skipOutroMs: 0,
     autoPlayNext: true,
     defaultExportOptions: DEFAULT_EXPORT_OPTS,
+    lastUpdated: 0,
+    activePlaybackUpdatedAt: 0,
   };
   try {
     const raw =
@@ -158,12 +168,29 @@ export function loadInitialState(): LocalPersistedState {
 
 export function buildBackupPayload(
   s: LocalPersistedState,
-  activeEpisodeId?: string | null,
+  activeEpisode?: PodcastEpisode | string | null,
   activePosMs?: number | null
 ): UserBackupPayload {
+  const activeEpisodeId =
+    typeof activeEpisode === 'string'
+      ? activeEpisode
+      : activeEpisode?.id ?? null;
+  const activeEpisodeSnapshot =
+    activeEpisode && typeof activeEpisode !== 'string'
+      ? toActiveEpisodeSnapshot(activeEpisode)
+      : activeEpisodeId
+        ? (() => {
+            const found = s.episodes.find((e) => e.id === activeEpisodeId);
+            return found ? toActiveEpisodeSnapshot(found) : null;
+          })()
+        : null;
+  const now = Date.now();
+  const effectiveLastUpdated = Math.max(now, s.lastUpdated || 0);
+  const channels = s.subscribedChannels.map(toSubscribedChannelSummary);
+
   return {
-    subscribedPodcastIds: s.subscribedChannels.map((c) => c.id),
-    subscribedChannels: s.subscribedChannels,
+    subscribedPodcastIds: s.subscribedChannels.map((c) => getCanonicalPodcastId(c)),
+    subscribedChannels: channels,
     episodeProgress: s.episodeProgress,
     likedEpisodeIds: s.likedEpisodeIds,
     savedEpisodeIds: [],
@@ -180,15 +207,16 @@ export function buildBackupPayload(
     },
     streakDays: s.listeningStats.streakDays,
     lastStreakDateMs: s.listeningStats.lastStreakDateMs,
-    activeEpisodeId: activeEpisodeId ?? null,
+    activeEpisodeId,
     lastPlaybackPositionMs: activePosMs ?? null,
-    activePlaybackUpdatedAt: activeEpisodeId ? Date.now() : null,
+    activePlaybackUpdatedAt: activeEpisodeId ? now : s.activePlaybackUpdatedAt || null,
+    activeEpisodeSnapshot,
     themePreference: s.themePreference,
     playbackSpeed: s.playbackSpeed,
     skipIntroMs: s.skipIntroMs,
     skipOutroMs: s.skipOutroMs,
     autoPlayNext: s.autoPlayNext,
-    lastUpdated: Date.now(),
+    lastUpdated: effectiveLastUpdated,
     lastDeviceId: 'lydra-web-pwa',
     lastDeviceName: 'Lydra Web',
   };
@@ -207,38 +235,61 @@ export function mergeRemoteBackup(
   prev: LocalPersistedState,
   remote: Partial<UserBackupPayload>
 ): LocalPersistedState {
+  const remoteUpdatedAt = Math.max(0, Math.trunc(Number(remote.lastUpdated) || 0));
+  const localUpdatedAt = Math.max(0, Math.trunc(Number(prev.lastUpdated) || 0));
+  const remoteIsNewer = remoteUpdatedAt > localUpdatedAt;
   const remoteStats = remote.listeningStats;
+
+  const normalizedRemoteChannels = Array.isArray(remote.subscribedChannels)
+    ? remote.subscribedChannels
+        .map((ch, idx) => normalizeRemoteChannel(ch, idx))
+        .filter((ch): ch is PodcastChannel => ch !== null)
+    : [];
+
+  const mergedProgress = remoteIsNewer
+    ? { ...prev.episodeProgress, ...(remote.episodeProgress ?? {}) }
+    : { ...(remote.episodeProgress ?? {}), ...prev.episodeProgress };
+
   return {
     ...prev,
     subscribedChannels:
-      Array.isArray(remote.subscribedChannels) && remote.subscribedChannels.length > 0
-        ? remote.subscribedChannels
+      normalizedRemoteChannels.length > 0 && (remoteIsNewer || prev.subscribedChannels.length === 0)
+        ? normalizedRemoteChannels
         : prev.subscribedChannels,
-    episodeProgress: { ...prev.episodeProgress, ...(remote.episodeProgress ?? {}) },
+    episodeProgress: mergedProgress,
     likedEpisodeIds: Array.from(
-      new Set([...prev.likedEpisodeIds, ...(remote.likedEpisodeIds ?? [])])
+      new Set([...(remote.likedEpisodeIds ?? []), ...prev.likedEpisodeIds])
     ),
     historyEpisodeIds: Array.from(
-      new Set([...prev.historyEpisodeIds, ...(remote.historyEpisodeIds ?? [])])
-    ),
+      new Set(
+        remoteIsNewer
+          ? [...(remote.historyEpisodeIds ?? []), ...prev.historyEpisodeIds]
+          : [...prev.historyEpisodeIds, ...(remote.historyEpisodeIds ?? [])]
+      )
+    ).slice(0, 200),
     completedEpisodeIds: Array.from(
       new Set([...prev.completedEpisodeIds, ...(remote.completedEpisodeIds ?? [])])
     ),
-    queue: Array.isArray(remote.queue) ? remote.queue : prev.queue,
+    queue:
+      Array.isArray(remote.queue) && (remoteIsNewer || prev.queue.length === 0)
+        ? remote.queue
+        : prev.queue,
     bookmarks:
-      Array.isArray(remote.bookmarks) && remote.bookmarks.length > 0
+      Array.isArray(remote.bookmarks) && remote.bookmarks.length > 0 && remoteIsNewer
         ? remote.bookmarks
         : prev.bookmarks,
     smartFolders:
-      Array.isArray(remote.smartFolders) && remote.smartFolders.length > 0
+      Array.isArray(remote.smartFolders) && remote.smartFolders.length > 0 && remoteIsNewer
         ? remote.smartFolders
         : prev.smartFolders,
-    smartFolderCrossRefs: Array.isArray(remote.smartFolderCrossRefs)
-      ? remote.smartFolderCrossRefs
-      : prev.smartFolderCrossRefs,
-    collectionFolders: Array.isArray(remote.collectionFolders)
-      ? remote.collectionFolders
-      : prev.collectionFolders,
+    smartFolderCrossRefs:
+      Array.isArray(remote.smartFolderCrossRefs) && remoteIsNewer
+        ? remote.smartFolderCrossRefs
+        : prev.smartFolderCrossRefs,
+    collectionFolders:
+      Array.isArray(remote.collectionFolders) && remoteIsNewer
+        ? remote.collectionFolders
+        : prev.collectionFolders,
     listeningStats: {
       ...prev.listeningStats,
       totalMinutesListened: Math.max(
@@ -255,11 +306,18 @@ export function mergeRemoteBackup(
         Number(remote.lastStreakDateMs) || 0
       ),
     },
-    themePreference: normalizeRemoteTheme(remote.themePreference, prev.themePreference),
-    playbackSpeed: remote.playbackSpeed ?? prev.playbackSpeed,
-    skipIntroMs: remote.skipIntroMs ?? prev.skipIntroMs,
-    skipOutroMs: remote.skipOutroMs ?? prev.skipOutroMs,
-    autoPlayNext: remote.autoPlayNext ?? prev.autoPlayNext,
+    themePreference: remoteIsNewer
+      ? normalizeRemoteTheme(remote.themePreference, prev.themePreference)
+      : prev.themePreference,
+    playbackSpeed: remoteIsNewer ? (remote.playbackSpeed ?? prev.playbackSpeed) : prev.playbackSpeed,
+    skipIntroMs: remoteIsNewer ? (remote.skipIntroMs ?? prev.skipIntroMs) : prev.skipIntroMs,
+    skipOutroMs: remoteIsNewer ? (remote.skipOutroMs ?? prev.skipOutroMs) : prev.skipOutroMs,
+    autoPlayNext: remoteIsNewer ? (remote.autoPlayNext ?? prev.autoPlayNext) : prev.autoPlayNext,
+    lastUpdated: Math.max(localUpdatedAt, remoteUpdatedAt),
+    activePlaybackUpdatedAt: Math.max(
+      prev.activePlaybackUpdatedAt || 0,
+      Math.trunc(Number(remote.activePlaybackUpdatedAt) || 0)
+    ),
   };
 }
 
