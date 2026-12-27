@@ -1,4 +1,4 @@
-import { useRef, useState, type FormEvent } from 'react';
+import { useMemo, useRef, useState, type FormEvent } from 'react';
 import {
   ArrowDown,
   ArrowUp,
@@ -18,18 +18,25 @@ import {
   Upload,
   Users,
 } from 'lucide-react';
+import { ContinueListeningCarousel } from '../components/ContinueListeningCarousel';
 import { useAppState } from '../services/appState';
 import { useAudioEngine } from '../services/audioEngine';
 import { parseOpmlFeeds } from '../services/itunesSearchService';
-import type { AppScreen, PodcastChannel } from '../types/models';
+import type { AppScreen, PodcastChannel, PodcastEpisode } from '../types/models';
 
 interface PodcastsViewProps {
   onNavigate: (screen: AppScreen) => void;
   onOpenChannel: (channel: PodcastChannel) => void;
+  onOpenEpisode?: (episode: PodcastEpisode) => void;
   inboxCount: number;
 }
 
-export function PodcastsView({ onNavigate, onOpenChannel, inboxCount }: PodcastsViewProps) {
+export function PodcastsView({
+  onNavigate,
+  onOpenChannel,
+  onOpenEpisode,
+  inboxCount,
+}: PodcastsViewProps) {
   const {
     state,
     importRssFeed,
@@ -39,7 +46,7 @@ export function PodcastsView({ onNavigate, onOpenChannel, inboxCount }: Podcasts
     getEffectiveCategory,
     showToast,
   } = useAppState();
-  const { currentItem, isPlaying } = useAudioEngine();
+  const { currentItem, isPlaying, playEpisode } = useAudioEngine();
 
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
   const [activeCollection, setActiveCollection] = useState<string>('ALL');
@@ -50,6 +57,23 @@ export function PodcastsView({ onNavigate, onOpenChannel, inboxCount }: Podcasts
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const isPlayingRadio = currentItem?.kind === 'radio' && isPlaying;
+
+  const inProgressEpisodes = useMemo(() => {
+    const completedSet = new Set(state.completedEpisodeIds);
+    const historyIndex = new Map<string, number>();
+    state.historyEpisodeIds.forEach((id, idx) => historyIndex.set(id, idx));
+    return state.episodes
+      .filter((ep) => {
+        const pos = state.episodeProgress[ep.id] || 0;
+        return pos > 0 && !completedSet.has(ep.id);
+      })
+      .sort((a, b) => {
+        const ia = historyIndex.get(a.id) ?? Number.MAX_SAFE_INTEGER;
+        const ib = historyIndex.get(b.id) ?? Number.MAX_SAFE_INTEGER;
+        return ia - ib;
+      })
+      .slice(0, 10);
+  }, [state.completedEpisodeIds, state.episodeProgress, state.episodes, state.historyEpisodeIds]);
 
   const visibleChannels =
     activeCollection === 'ALL'
@@ -215,6 +239,17 @@ export function PodcastsView({ onNavigate, onOpenChannel, inboxCount }: Podcasts
           </button>
         </span>
       </div>
+
+      <ContinueListeningCarousel
+        episodes={inProgressEpisodes}
+        episodeProgress={state.episodeProgress}
+        onResume={(ep, posMs) => {
+          playEpisode(ep, posMs).catch(() =>
+            showToast('Áudio indisponível neste browser.')
+          );
+        }}
+        onOpenEpisode={onOpenEpisode}
+      />
 
       {/* RSS & OPML Import Drawer */}
       {showImport && (

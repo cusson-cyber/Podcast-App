@@ -3,15 +3,22 @@ import {
   Bookmark,
   Cloud,
   HardDrive,
+  KeyRound,
   LogOut,
   Mic2,
+  RefreshCw,
   Settings,
+  ShieldCheck,
+  Smartphone,
   Sparkles,
+  Trash2,
   User as UserIcon,
 } from 'lucide-react';
 import { StorageManagerModal } from '../components/StorageManagerModal';
 import { useAppState } from '../services/appState';
+import { BYOK_PROVIDERS } from '../services/byokVault';
 import { isFirebaseConfigured, signInWithGoogle, signOutAccount } from '../services/firebaseClient';
+import { clearRssCache } from '../services/rssAndProxy';
 import type { AppScreen } from '../types/models';
 
 interface ProfileViewProps {
@@ -19,8 +26,62 @@ interface ProfileViewProps {
 }
 
 export function ProfileView({ onNavigate }: ProfileViewProps) {
-  const { state, user, syncStatus, syncNow, showToast } = useAppState();
+  const {
+    state,
+    user,
+    syncStatus,
+    lastSyncedAtMs,
+    syncNow,
+    refreshLibrary,
+    byokEntries,
+    vaultEncrypted,
+    clearAllKeys,
+    showToast,
+  } = useAppState();
   const [showStorage, setShowStorage] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+
+  const configuredByokCount = useMemo(
+    () => BYOK_PROVIDERS.filter((p) => Boolean(byokEntries[p.id].apiKey.trim())).length,
+    [byokEntries]
+  );
+
+  const lastSyncLabel = useMemo(() => {
+    if (!lastSyncedAtMs) return 'Apenas local';
+    const dt = new Date(lastSyncedAtMs);
+    const hh = String(dt.getHours()).padStart(2, '0');
+    const mm = String(dt.getMinutes()).padStart(2, '0');
+    return `Sincronizado às ${hh}:${mm}`;
+  }, [lastSyncedAtMs]);
+
+  const pwaInfo = useMemo(() => {
+    if (typeof window === 'undefined') return { standalone: false, isIosSafari: false };
+    const standalone =
+      window.matchMedia?.('(display-mode: standalone)').matches ||
+      Boolean((navigator as { standalone?: boolean }).standalone);
+    const ua = navigator.userAgent || '';
+    const isIos = /iPad|iPhone|iPod/.test(ua);
+    const isSafari = /Safari/.test(ua) && !/CriOS|FxiOS|EdgiOS/.test(ua);
+    return { standalone, isIosSafari: isIos && isSafari };
+  }, []);
+
+  const handleRefreshLibrary = async () => {
+    setRefreshing(true);
+    try {
+      await refreshLibrary();
+    } finally {
+      setRefreshing(false);
+    }
+  };
+
+  const handleClearRssCache = () => {
+    const removed = clearRssCache();
+    showToast(
+      removed > 0
+        ? `Cache RSS limpo (${removed} feed(s)).`
+        : 'Cache RSS já estava vazio.'
+    );
+  };
 
   const weeklyDays = useMemo(() => {
     const days: Array<{ key: string; label: string; minutes: number }> = [];
@@ -121,9 +182,11 @@ export function ProfileView({ onNavigate }: ProfileViewProps) {
             alignItems: 'center',
             gap: 5,
             zIndex: 2,
+            flexWrap: 'wrap',
+            justifyContent: 'center',
           }}
         >
-          <Cloud size={12} /> {syncStatus}
+          <Cloud size={12} /> {syncStatus} · {lastSyncLabel}
           {user?.email ? ` · ${user.email}` : ''}
         </div>
 
@@ -133,9 +196,18 @@ export function ProfileView({ onNavigate }: ProfileViewProps) {
           </div>
         )}
 
-        {isFirebaseConfigured && (
-          <div style={{ display: 'flex', gap: 8, marginTop: 12, zIndex: 2 }}>
-            {user ? (
+        <div style={{ display: 'flex', gap: 8, marginTop: 12, zIndex: 2, flexWrap: 'wrap', justifyContent: 'center' }}>
+          <button
+            type="button"
+            className="quick-chip"
+            disabled={refreshing}
+            onClick={handleRefreshLibrary}
+            data-testid="profile_refresh_library_btn"
+          >
+            <RefreshCw size={14} /> {refreshing ? 'A atualizar...' : 'Atualizar biblioteca'}
+          </button>
+          {isFirebaseConfigured &&
+            (user ? (
               <>
                 <button type="button" className="quick-chip coral" onClick={() => syncNow()}>
                   Sincronizar
@@ -157,9 +229,8 @@ export function ProfileView({ onNavigate }: ProfileViewProps) {
               >
                 Entrar com Google
               </button>
-            )}
-          </div>
-        )}
+            ))}
+        </div>
       </section>
 
       {/* Android ProfileStatsRow (3 compact stat cards) */}
@@ -234,10 +305,62 @@ export function ProfileView({ onNavigate }: ProfileViewProps) {
         )}
       </section>
 
-      {/* Quick Tools */}
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+      {/* Local BYOK Key Vault Status */}
+      <section className="card" style={{ marginBottom: 14, display: 'grid', gap: 8 }}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <KeyRound size={17} color="var(--ai)" />
+            <h2 className="section-title" style={{ fontSize: 14 }}>Cofre BYOK (Local)</h2>
+          </div>
+          {vaultEncrypted && (
+            <span
+              className="chip"
+              style={{ fontSize: 10.5, minHeight: 28, padding: '0 8px', color: 'var(--success)' }}
+            >
+              <ShieldCheck size={12} /> AES-GCM
+            </span>
+          )}
+        </div>
+        <div style={{ fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.4 }}>
+          {configuredByokCount > 0
+            ? `${configuredByokCount} de ${BYOK_PROVIDERS.length} chave(s) configurada(s) localmente. Nunca enviadas para o Firestore.`
+            : 'Nenhuma chave configurada. As chaves ficam apenas neste navegador.'}
+        </div>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          <button
+            type="button"
+            className="btn-secondary"
+            onClick={() => onNavigate({ name: 'settings' })}
+            data-testid="profile_manage_byok_btn"
+          >
+            Gerir chaves
+          </button>
+          {configuredByokCount > 0 && (
+            <button
+              type="button"
+              className="btn-secondary"
+              style={{ color: 'var(--live-red)' }}
+              onClick={clearAllKeys}
+              data-testid="profile_clear_byok_btn"
+            >
+              <Trash2 size={15} /> Limpar chaves
+            </button>
+          )}
+        </div>
+      </section>
+
+      {/* Quick Tools & Cache */}
+      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginBottom: 14 }}>
         <button type="button" className="btn-secondary" onClick={() => setShowStorage(true)}>
           <HardDrive size={16} /> Armazenamento
+        </button>
+        <button
+          type="button"
+          className="btn-secondary"
+          onClick={handleClearRssCache}
+          data-testid="profile_clear_rss_cache_btn"
+        >
+          <Trash2 size={16} /> Limpar cache RSS
         </button>
         <button type="button" className="btn-secondary" onClick={() => onNavigate({ name: 'live_streams' })}>
           <Mic2 size={16} color="var(--live-red)" /> Sala ao vivo
@@ -245,10 +368,32 @@ export function ProfileView({ onNavigate }: ProfileViewProps) {
         <button type="button" className="btn-secondary" onClick={() => onNavigate({ name: 'ai_insights' })}>
           <Sparkles size={16} color="var(--ai)" /> IA Insights
         </button>
-        <button type="button" className="btn-secondary" onClick={() => onNavigate({ name: 'settings' })}>
+        <button
+          type="button"
+          className="btn-secondary"
+          style={{ gridColumn: '1 / -1' }}
+          onClick={() => onNavigate({ name: 'settings' })}
+        >
           <Settings size={16} /> Definições &amp; BYOK
         </button>
       </div>
+
+      {/* PWA Install Status */}
+      <section className="card" style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 12 }}>
+        <Smartphone size={18} color={pwaInfo.standalone ? 'var(--success)' : 'var(--primary)'} />
+        <div style={{ color: 'var(--text-secondary)', lineHeight: 1.4 }}>
+          <strong style={{ color: 'var(--text-primary)' }}>
+            {pwaInfo.standalone ? 'App instalada (PWA)' : 'Instalar no ecrã principal'}
+          </strong>
+          {!pwaInfo.standalone && (
+            <div>
+              {pwaInfo.isIosSafari
+                ? 'No iPhone Safari: toque em Partilhar → Adicionar ao ecrã principal.'
+                : 'Use o menu do navegador para instalar a LydraCast como app.'}
+            </div>
+          )}
+        </div>
+      </section>
 
       {showStorage && <StorageManagerModal onClose={() => setShowStorage(false)} />}
     </div>

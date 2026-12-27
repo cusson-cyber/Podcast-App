@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ArrowLeft, CheckCircle2, Cloud, KeyRound, LogOut, Trash2, XCircle } from 'lucide-react';
+import { ArrowLeft, CheckCircle2, Cloud, KeyRound, LogOut, ShieldCheck, Trash2, XCircle } from 'lucide-react';
 import { useAppState } from '../services/appState';
 import { testByokConnection } from '../services/byokAiClient';
 import { BYOK_PROVIDERS, maskApiKey, redactSecrets } from '../services/byokVault';
@@ -21,15 +21,19 @@ export function SettingsView({ onBack }: SettingsViewProps) {
     syncStatus,
     byokEntries,
     activeByokProvider,
+    vaultEncrypted,
     setThemePreference,
     setPlaybackPrefs,
     setDefaultExportOptions,
     updateByokEntry,
     removeByokKey,
+    clearAllKeys,
     setActiveByokProvider,
     syncNow,
     showToast,
   } = useAppState();
+
+  const hasAnyByokKey = BYOK_PROVIDERS.some((p) => Boolean(byokEntries[p.id].apiKey.trim()));
 
   const [draftKeys, setDraftKeys] = useState<Record<ByokProviderId, string>>({
     gemini: '',
@@ -132,10 +136,35 @@ export function SettingsView({ onBack }: SettingsViewProps) {
         <KeyRound size={14} color="var(--ai)" /> Chaves de IA (BYOK — apenas local)
       </div>
       <div className="card" style={{ display: 'grid', gap: 14 }}>
-        <p style={{ margin: 0, fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.45 }}>
-          As chaves ficam guardadas exclusivamente neste navegador (`localStorage`). Nunca são
-          enviadas para o Firestore nem para servidores intermediários.
-        </p>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8, flexWrap: 'wrap' }}>
+          <p style={{ margin: 0, fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.45, flex: 1, minWidth: 200 }}>
+            {vaultEncrypted
+              ? 'Encriptadas localmente no navegador (AES-GCM 256-bit).'
+              : 'Guardadas apenas neste navegador.'}{' '}
+            Nunca são enviadas para o Firestore nem para servidores intermediários.
+          </p>
+          {vaultEncrypted && (
+            <span
+              className="chip"
+              style={{ fontSize: 10.5, minHeight: 28, padding: '0 8px', color: 'var(--success)' }}
+            >
+              <ShieldCheck size={12} /> AES-GCM
+            </span>
+          )}
+        </div>
+        {hasAnyByokKey && (
+          <div>
+            <button
+              type="button"
+              className="btn-secondary"
+              style={{ color: 'var(--live-red)' }}
+              onClick={clearAllKeys}
+              data-testid="byok_clear_all_btn"
+            >
+              <Trash2 size={15} /> Limpar todas as chaves
+            </button>
+          </div>
+        )}
 
         {BYOK_PROVIDERS.map((meta) => {
           const entry = byokEntries[meta.id];

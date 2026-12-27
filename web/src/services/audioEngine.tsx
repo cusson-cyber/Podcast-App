@@ -135,8 +135,10 @@ export function AudioEngineProvider({
     navigator.mediaSession.metadata = new MediaMetadata({
       title,
       artist,
-      album: 'Lydra',
-      artwork: artwork ? [{ src: artwork, sizes: '512x512', type: 'image/jpeg' }] : [],
+      album: 'LydraCast',
+      artwork: [
+        { src: artwork || '/lydracast-icon.jpg', sizes: '512x512', type: 'image/jpeg' },
+      ],
     });
   }, []);
 
@@ -343,6 +345,13 @@ export function AudioEngineProvider({
       navigator.mediaSession.setActionHandler('pause', () => audioRef.current?.pause());
       navigator.mediaSession.setActionHandler('seekbackward', () => seekByMs(-15000));
       navigator.mediaSession.setActionHandler('seekforward', () => seekByMs(30000));
+      try {
+        navigator.mediaSession.setActionHandler('seekto', (details) => {
+          if (typeof details.seekTime === 'number') seekToMs(details.seekTime * 1000);
+        });
+      } catch {
+        // Older Safari versions may not support seekto.
+      }
     }
 
     const onKeyDown = (e: KeyboardEvent) => {
@@ -372,7 +381,7 @@ export function AudioEngineProvider({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [seekByMs, toggleMute, togglePlayPause]);
+  }, [seekByMs, seekToMs, toggleMute, togglePlayPause]);
 
   useEffect(() => {
     return () => {
@@ -466,7 +475,7 @@ export function AudioEngineProvider({
           }
           setIsBuffering(false);
           setIsPlaying(false);
-          setErrorText('Falha ao carregar o áudio.');
+          setErrorText('Áudio indisponível ou bloqueado por CORS neste browser.');
         }}
       />
     </AudioEngineContext.Provider>

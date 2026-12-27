@@ -40,11 +40,13 @@ interface AppStateContextValue extends OrgActions {
   downloadingIds: Record<string, boolean>;
   user: User | null;
   syncStatus: string;
+  lastSyncedAtMs: number | null;
   toast: string | null;
   handoffCandidate: PlaybackHandoffCandidate | null;
   dismissHandoff: () => void;
   byokEntries: Record<ByokProviderId, ByokProviderEntry>;
   activeByokProvider: ByokProviderId;
+  vaultEncrypted: boolean;
   showToast: (msg: string) => void;
   setThemePreference: (pref: ThemePreference) => void;
   setForYouFilter: (country: string, category: string, language?: string) => void;
@@ -72,8 +74,10 @@ interface AppStateContextValue extends OrgActions {
   setDefaultExportOptions: (opts: StudyExportOptions) => void;
   updateByokEntry: (entry: ByokProviderEntry) => void;
   removeByokKey: (provider: ByokProviderId) => void;
+  clearAllKeys: () => void;
   setActiveByokProvider: (provider: ByokProviderId) => void;
   syncNow: (activeEpId?: string | null, activePosMs?: number | null) => Promise<void>;
+  refreshLibrary: () => Promise<void>;
   getEffectiveCategory: (channelId: string, fallback: string) => string;
 }
 
@@ -327,6 +331,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
         downloadingIds: cloud.downloadingIds,
         user: cloud.user,
         syncStatus: cloud.syncStatus,
+        lastSyncedAtMs: cloud.lastSyncedAtMs,
         toast,
         handoffCandidate: cloud.handoffCandidate,
         dismissHandoff: cloud.dismissHandoff,
@@ -353,6 +358,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
         setPlaybackPrefs,
         setDefaultExportOptions,
         syncNow: cloud.syncNow,
+        refreshLibrary: cloud.refreshLibrary,
         getEffectiveCategory,
       }}
     >

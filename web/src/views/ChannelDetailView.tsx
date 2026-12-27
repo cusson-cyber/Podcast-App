@@ -1,9 +1,9 @@
-import { useMemo, useState } from 'react';
-import { ArrowLeft, Check, Play, RefreshCw } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { ArrowLeft, Check, CheckCircle2, ListPlus, Play, RefreshCw } from 'lucide-react';
 import { LYDRA_CATEGORIES } from '../data/curatedData';
 import { useAppState } from '../services/appState';
 import { useAudioEngine } from '../services/audioEngine';
-import { fetchAndParseRss } from '../services/rssAndProxy';
+import { fetchAndParseRss, formatDurationMs } from '../services/rssAndProxy';
 import type { PodcastChannel, PodcastEpisode } from '../types/models';
 
 interface ChannelDetailViewProps {
@@ -16,6 +16,7 @@ export function ChannelDetailView({ channel, onBack, onOpenEpisode }: ChannelDet
   const {
     state,
     toggleSubscribeChannel,
+    toggleQueue,
     setCategoryOverride,
     getEffectiveCategory,
     toggleChannelInCollection,
@@ -26,57 +27,93 @@ export function ChannelDetailView({ channel, onBack, onOpenEpisode }: ChannelDet
 
   const [query, setQuery] = useState('');
   const [sort, setSort] = useState<'newest' | 'oldest'>('newest');
+  const [unplayedOnly, setUnplayedOnly] = useState(false);
   const [tab, setTab] = useState<'episodes' | 'about'>('episodes');
   const [refreshing, setRefreshing] = useState(false);
+  const [feedError, setFeedError] = useState('');
 
-  const isSubscribed = state.subscribedChannels.some((c) => c.id === channel.id || c.feedUrl === channel.feedUrl);
+  const isSubscribed = state.subscribedChannels.some(
+    (c) => c.id === channel.id || c.feedUrl === channel.feedUrl
+  );
+
+  const channelEpisodes = useMemo(
+    () =>
+      state.episodes.filter(
+        (ep) => ep.channelId === channel.id || ep.feedUrl === channel.feedUrl
+      ),
+    [channel.feedUrl, channel.id, state.episodes]
+  );
+
   const episodes = useMemo(() => {
-    const base = state.episodes.filter(
-      (ep) => ep.channelId === channel.id || ep.feedUrl === channel.feedUrl
-    );
-    const filtered = query.trim()
-      ? base.filter((ep) => ep.title.toLowerCase().includes(query.trim().toLowerCase()))
-      : base;
-    return sort === 'newest' ? filtered : filtered.slice().reverse();
-  }, [channel.feedUrl, channel.id, query, sort, state.episodes]);
+    let base = unplayedOnly
+      ? channelEpisodes.filter((ep) => !state.completedEpisodeIds.includes(ep.id))
+      : channelEpisodes;
+    if (query.trim()) {
+      const q = query.trim().toLowerCase();
+      base = base.filter((ep) => ep.title.toLowerCase().includes(q));
+    }
+    return sort === 'newest' ? base : base.slice().reverse();
+  }, [channelEpisodes, query, sort, state.completedEpisodeIds, unplayedOnly]);
 
-  const handleRefresh = async () => {
+  const loadFeed = async (forceRefresh = false) => {
+    if (!channel.feedUrl) return;
     setRefreshing(true);
+    setFeedError('');
     try {
       const parsed = await fetchAndParseRss(channel.feedUrl, {
         country: channel.country,
         category: channel.category,
+        forceRefresh,
       });
       mergeEpisodes(parsed.episodes);
-      showToast(`${parsed.episodes.length} episódio(s) sincronizado(s) do RSS.`);
-    } catch {
-      showToast('Não foi possível atualizar o feed RSS.');
+      if (forceRefresh) {
+        showToast(`${parsed.episodes.length} episódio(s) sincronizado(s) do RSS.`);
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Não foi possível atualizar o feed RSS.';
+      setFeedError(msg);
+      if (forceRefresh) showToast(msg);
     } finally {
       setRefreshing(false);
     }
   };
 
+  // Auto-load cached/live RSS when opening a show with no episodes loaded yet.
+  useEffect(() => {
+    if (channelEpisodes.length === 0 && channel.feedUrl) {
+      loadFeed(false).catch(() => undefined);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [channel.feedUrl]);
+
   return (
     <div>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
-        <button type="button" className="icon-btn-uniform" onClick={onBack} aria-label="Voltar">
-          <ArrowLeft size={20} />
+        <button type="button" className="android-icon-btn" onClick={onBack} aria-label="Voltar">
+          <span className="android-icon-btn-box circular">
+            <ArrowLeft size={19} />
+          </span>
         </button>
-        <button type="button" className="btn-secondary" disabled={refreshing} onClick={handleRefresh}>
-          <RefreshCw size={16} /> {refreshing ? 'A atualizar...' : 'Atualizar RSS'}
+        <button
+          type="button"
+          className="btn-secondary"
+          disabled={refreshing}
+          onClick={() => loadFeed(true)}
+        >
+          <RefreshCw size={16} /> {refreshing ? 'A carregar...' : 'Atualizar RSS'}
         </button>
       </div>
 
-      <div className="card" style={{ display: 'flex', gap: 14, alignItems: 'center', marginBottom: 14 }}>
+      <div className="card" style={{ display: 'flex', gap: 14, alignItems: 'center', marginBottom: 14, flexWrap: 'wrap' }}>
         <img
-          src={channel.imageUrl || '/icon.svg'}
+          src={channel.imageUrl || '/lydracast-icon.jpg'}
           alt={channel.title}
-          style={{ width: 88, height: 88, borderRadius: 14, objectFit: 'cover', flexShrink: 0 }}
+          style={{ width: 84, height: 84, borderRadius: 14, objectFit: 'cover', flexShrink: 0 }}
           onError={(e) => {
-            e.currentTarget.src = '/icon.svg';
+            e.currentTarget.src = '/lydracast-icon.jpg';
           }}
         />
-        <div style={{ flex: 1, minWidth: 0 }}>
+        <div style={{ flex: 1, minWidth: 160 }}>
           <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--primary)' }}>
             {getEffectiveCategory(channel.id, channel.category)} · {channel.country}
           </div>
@@ -97,19 +134,27 @@ export function ChannelDetailView({ channel, onBack, onOpenEpisode }: ChannelDet
           Episódios ({episodes.length})
         </button>
         <button type="button" className={tab === 'about' ? 'active' : ''} onClick={() => setTab('about')}>
-          Sobre & Opções
+          Sobre &amp; Opções
         </button>
       </div>
 
       {tab === 'episodes' ? (
         <div style={{ display: 'grid', gap: 10 }}>
-          <div style={{ display: 'flex', gap: 8 }}>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
             <input
               className="input-field"
+              style={{ flex: 1, minWidth: 170 }}
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Pesquisar episódios deste canal..."
+              placeholder="Pesquisar episódios..."
             />
+            <button
+              type="button"
+              className={`chip${unplayedOnly ? ' selected' : ''}`}
+              onClick={() => setUnplayedOnly((v) => !v)}
+            >
+              Não ouvidos
+            </button>
             <button
               type="button"
               className="btn-secondary"
@@ -118,38 +163,85 @@ export function ChannelDetailView({ channel, onBack, onOpenEpisode }: ChannelDet
               {sort === 'newest' ? 'Recentes' : 'Antigos'}
             </button>
           </div>
+
+          {feedError && (
+            <div className="card" style={{ borderColor: 'var(--live-red)', color: 'var(--live-red)', fontSize: 12 }}>
+              {feedError}
+            </div>
+          )}
+
           {episodes.length === 0 ? (
             <div className="card" style={{ textAlign: 'center', padding: 24, color: 'var(--text-secondary)', fontSize: 13 }}>
-              Clique em <strong>Atualizar RSS</strong> para carregar os episódios deste canal.
+              {refreshing
+                ? 'A carregar episódios do feed RSS...'
+                : 'Nenhum episódio disponível. Clique em Atualizar RSS para tentar novamente.'}
             </div>
           ) : (
-            episodes.map((ep) => (
-              <article
-                key={ep.id}
-                className="card card-interactive"
-                style={{ display: 'flex', gap: 12, alignItems: 'center', cursor: 'pointer' }}
-                onClick={() => onOpenEpisode(ep)}
-              >
-                <div style={{ flex: 1, minWidth: 0 }}>
-                  <div style={{ fontSize: 14, fontWeight: 700 }} className="truncate-2">{ep.title}</div>
-                  <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 2 }}>
-                    {ep.publishedAt ? `${ep.publishedAt.slice(0, 16)} · ` : ''}
-                    {ep.fullDuration}
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  className="touch-target"
-                  style={{ color: 'var(--primary)' }}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    playEpisode(ep, state.episodeProgress[ep.id] ?? 0);
-                  }}
+            episodes.map((ep) => {
+              const posMs = state.episodeProgress[ep.id] ?? 0;
+              const completed = state.completedEpisodeIds.includes(ep.id);
+              const inQueue = state.queue.includes(ep.id);
+              const pct =
+                ep.fullDurationMs > 0 ? Math.min(100, Math.round((posMs / ep.fullDurationMs) * 100)) : 0;
+
+              return (
+                <article
+                  key={ep.id}
+                  className="card card-interactive"
+                  style={{ display: 'grid', gap: 8, cursor: 'pointer', opacity: completed ? 0.72 : 1 }}
+                  onClick={() => onOpenEpisode(ep)}
                 >
-                  <Play size={18} />
-                </button>
-              </article>
-            ))
+                  <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                        {completed && <CheckCircle2 size={14} color="var(--success)" />}
+                        <span style={{ fontSize: 14, fontWeight: 700 }} className="truncate-2">
+                          {ep.title}
+                        </span>
+                      </div>
+                      <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 2 }} className="tabular">
+                        {ep.publishedAt ? `${ep.publishedAt.slice(0, 16)} · ` : ''}
+                        {posMs > 0 && !completed
+                          ? `${formatDurationMs(posMs)} / ${ep.fullDuration}`
+                          : ep.fullDuration}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      className="touch-target"
+                      aria-label={inQueue ? 'Remover da fila' : 'Adicionar à fila'}
+                      style={{ color: inQueue ? 'var(--primary)' : 'var(--text-secondary)' }}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        toggleQueue(ep.id);
+                      }}
+                    >
+                      <ListPlus size={18} />
+                    </button>
+                    <button
+                      type="button"
+                      className="touch-target"
+                      aria-label={`Ouvir ${ep.title}`}
+                      style={{ color: 'var(--play)' }}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        playEpisode(ep, posMs);
+                      }}
+                    >
+                      <Play size={19} fill="currentColor" />
+                    </button>
+                  </div>
+                  {pct > 0 && !completed && (
+                    <div className="signal-bar" style={{ height: 3 }}>
+                      <div
+                        className="signal-bar-fill"
+                        style={{ width: `${pct}%`, background: 'var(--play)' }}
+                      />
+                    </div>
+                  )}
+                </article>
+              );
+            })
           )}
         </div>
       ) : (

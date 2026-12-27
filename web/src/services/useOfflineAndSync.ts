@@ -33,6 +33,7 @@ export function useOfflineAndSync(
   const [downloadingIds, setDownloadingIds] = useState<Record<string, boolean>>({});
   const [user, setUser] = useState<User | null>(null);
   const [syncStatus, setSyncStatus] = useState('Apenas local');
+  const [lastSyncedAtMs, setLastSyncedAtMs] = useState<number | null>(null);
   const [handoffCandidate, setHandoffCandidate] = useState<PlaybackHandoffCandidate | null>(null);
   const syncTimerRef = useRef<number | null>(null);
 
@@ -101,6 +102,7 @@ export function useOfflineAndSync(
           }
         }
         setSyncStatus('Sincronizado');
+        setLastSyncedAtMs(Date.now());
       } catch {
         setSyncStatus('Erro ao sincronizar');
       }
@@ -112,7 +114,10 @@ export function useOfflineAndSync(
     if (syncTimerRef.current) window.clearTimeout(syncTimerRef.current);
     syncTimerRef.current = window.setTimeout(() => {
       saveUserBackup(user.uid, buildBackupPayload(state))
-        .then(() => setSyncStatus('Sincronizado'))
+        .then(() => {
+          setSyncStatus('Sincronizado');
+          setLastSyncedAtMs(Date.now());
+        })
         .catch(() => setSyncStatus('Falha ao guardar na nuvem'));
     }, 2500);
     return () => {
@@ -158,6 +163,7 @@ export function useOfflineAndSync(
       try {
         await saveUserBackup(user.uid, buildBackupPayload(state, activeEpId, activePosMs));
         setSyncStatus('Sincronizado');
+        setLastSyncedAtMs(Date.now());
         showToast('Backup sincronizado com Firestore.');
       } catch {
         setSyncStatus('Erro ao sincronizar');
@@ -167,6 +173,26 @@ export function useOfflineAndSync(
     [showToast, state, user]
   );
 
+  const refreshLibrary = useCallback(async () => {
+    fetchCuratedRadiosFromFirestore().then(setFirestoreRadios);
+    fetchCuratedFeedsFromFirestore().then(setFirestoreChannels);
+    if (!user) {
+      showToast('Catálogo atualizado.');
+      return;
+    }
+    setSyncStatus('A atualizar...');
+    try {
+      const remote = await loadUserBackup(user.uid);
+      if (remote) setState((prev) => mergeRemoteBackup(prev, remote));
+      setSyncStatus('Sincronizado');
+      setLastSyncedAtMs(Date.now());
+      showToast('Biblioteca sincronizada com o Android.');
+    } catch {
+      setSyncStatus('Erro ao sincronizar');
+      showToast('Não foi possível atualizar a biblioteca.');
+    }
+  }, [setState, showToast, user]);
+
   return {
     firestoreRadios,
     firestoreChannels,
@@ -174,10 +200,12 @@ export function useOfflineAndSync(
     downloadingIds,
     user,
     syncStatus,
+    lastSyncedAtMs,
     handoffCandidate,
     dismissHandoff: useCallback(() => setHandoffCandidate(null), []),
     downloadEpisode,
     removeDownload,
     syncNow,
+    refreshLibrary,
   };
 }

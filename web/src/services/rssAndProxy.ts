@@ -45,9 +45,17 @@ export async function fetchWithCorsFallback(
     const direct = await fetch(targetUrl, { signal: options?.signal });
     if (direct.ok) return direct;
   } catch {
-    // Expected for CORS-restricted feeds/audio; retry via keyless proxy.
+    // Expected for CORS-restricted feeds/audio; retry via optional proxy endpoint.
   }
-  return fetch(buildProxyUrl(targetUrl), { signal: options?.signal });
+  try {
+    const proxied = await fetch(buildProxyUrl(targetUrl), { signal: options?.signal });
+    if (proxied.ok) return proxied;
+  } catch {
+    // Proxy unavailable (e.g. static Hosting / Spark plan).
+  }
+  throw new Error(
+    'Este feed bloqueou o acesso direto do browser (CORS). Tente abrir diretamente ou usar um feed compatível.'
+  );
 }
 
 export function stripHtmlToText(raw: string): string {
@@ -146,7 +154,7 @@ export function parseRssFeed(
 
   const itunesImg = channelEl.getElementsByTagName('itunes:image')[0]?.getAttribute('href') ?? '';
   const rssImg = getTagText(channelEl.getElementsByTagName('image')[0] ?? channelEl, ['url']);
-  const imageUrl = isSafeHttpUrl(itunesImg) ? itunesImg : isSafeHttpUrl(rssImg) ? rssImg : '/icon.svg';
+  const imageUrl = isSafeHttpUrl(itunesImg) ? itunesImg : isSafeHttpUrl(rssImg) ? rssImg : '/lydracast-icon.jpg';
 
   const catEl = channelEl.getElementsByTagName('itunes:category')[0];
   const category = defaults?.category || catEl?.getAttribute('text')?.trim() || 'Notícias';
@@ -218,14 +226,55 @@ export function parseRssFeed(
   };
 }
 
+const RSS_CACHE_PREFIX = 'lydra_rss_cache_v1:';
+const RSS_CACHE_TTL_MS = 30 * 60 * 1000;
+
+export function clearRssCache(): number {
+  let cleared = 0;
+  try {
+    const keys: string[] = [];
+    for (let i = 0; i < window.localStorage.length; i += 1) {
+      const k = window.localStorage.key(i);
+      if (k && k.startsWith(RSS_CACHE_PREFIX)) keys.push(k);
+    }
+    keys.forEach((k) => {
+      window.localStorage.removeItem(k);
+      cleared += 1;
+    });
+  } catch {
+    // Ignore storage access errors.
+  }
+  return cleared;
+}
+
 export async function fetchAndParseRss(
   feedUrl: string,
-  defaults?: { country?: string; category?: string }
+  defaults?: { country?: string; category?: string; forceRefresh?: boolean }
 ): Promise<ParsedFeedResult> {
+  const cacheKey = `${RSS_CACHE_PREFIX}${feedUrl}`;
+  if (!defaults?.forceRefresh) {
+    try {
+      const raw = window.localStorage.getItem(cacheKey);
+      if (raw) {
+        const cached = JSON.parse(raw) as { ts: number; data: ParsedFeedResult };
+        if (Date.now() - cached.ts < RSS_CACHE_TTL_MS && cached.data?.channel) {
+          return cached.data;
+        }
+      }
+    } catch {
+      // Ignore corrupt cache entries.
+    }
+  }
   const res = await fetchWithCorsFallback(feedUrl);
   if (!res.ok) throw new Error(`Não foi possível carregar o feed (HTTP ${res.status}).`);
   const xml = await res.text();
-  return parseRssFeed(xml, feedUrl, defaults);
+  const parsed = parseRssFeed(xml, feedUrl, defaults);
+  try {
+    window.localStorage.setItem(cacheKey, JSON.stringify({ ts: Date.now(), data: parsed }));
+  } catch {
+    // Ignore quota errors while still returning parsed episodes.
+  }
+  return parsed;
 }
 
 export async function fetchExternalChaptersJson(url: string): Promise<EpisodeChapter[]> {

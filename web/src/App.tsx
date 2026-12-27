@@ -163,6 +163,7 @@ function LydraShell({
           <PodcastsView
             onNavigate={setScreen}
             onOpenChannel={(channel) => setScreen({ name: 'channel_detail', channel })}
+            onOpenEpisode={openEpisode}
             inboxCount={inboxCount}
           />
         ) : screen.tab === 'discover' ? (

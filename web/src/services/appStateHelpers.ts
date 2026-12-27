@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { CURATED_CHANNELS, SEED_EPISODES } from '../data/curatedData';
 import type {
   Bookmark,
@@ -19,6 +19,9 @@ import type {
   UserBackupPayload,
 } from '../types/models';
 import {
+  clearAllByokKeys,
+  hydrateEncryptedByokVault,
+  isVaultEncrypted,
   loadActiveProvider,
   loadByokEntries,
   saveActiveProvider,
@@ -299,6 +302,14 @@ export function useByokVaultState(showToast: (msg: string) => void) {
   const [activeByokProvider, setActiveProviderState] = useState<ByokProviderId>(() =>
     loadActiveProvider()
   );
+  const [vaultEncrypted, setVaultEncrypted] = useState<boolean>(() => isVaultEncrypted());
+
+  useEffect(() => {
+    hydrateEncryptedByokVault().then((hydrated) => {
+      setByokEntries(hydrated);
+      setVaultEncrypted(isVaultEncrypted());
+    });
+  }, []);
 
   const updateByokEntry = useCallback((entry: ByokProviderEntry) => {
     setByokEntries((prev) => {
@@ -329,6 +340,12 @@ export function useByokVaultState(showToast: (msg: string) => void) {
     [showToast]
   );
 
+  const clearAllKeys = useCallback(() => {
+    clearAllByokKeys();
+    setByokEntries(loadByokEntries());
+    showToast('Todas as chaves locais foram removidas.');
+  }, [showToast]);
+
   const setActiveByokProvider = useCallback((provider: ByokProviderId) => {
     setActiveProviderState(provider);
     saveActiveProvider(provider);
@@ -337,8 +354,10 @@ export function useByokVaultState(showToast: (msg: string) => void) {
   return {
     byokEntries,
     activeByokProvider,
+    vaultEncrypted,
     updateByokEntry,
     removeByokKey,
+    clearAllKeys,
     setActiveByokProvider,
   };
 }
