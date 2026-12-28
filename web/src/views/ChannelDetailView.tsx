@@ -10,8 +10,10 @@ import {
   Star,
 } from 'lucide-react';
 import { CategoryPickerModal, ChannelPlaybackProfileModal } from '../components/ChannelExtrasModals';
+import { PodcastArtwork } from '../components/PodcastArtwork';
 import { LYDRA_CATEGORIES } from '../data/curatedData';
 import { useAppState } from '../services/appState';
+import { cacheRecoveredArtwork } from '../services/artworkRecoveryService';
 import { useAudioEngine } from '../services/audioEngine';
 import {
   getChannelProfileKey,
@@ -100,7 +102,13 @@ export function ChannelDetailView({ channel, onBack, onOpenEpisode }: ChannelDet
         country: channel.country,
         category: channel.category,
         forceRefresh,
+        channelTitle: channel.title,
+        author: channel.author,
+        channelId: channel.id,
       });
+      if (parsed.channel.imageUrl) {
+        cacheRecoveredArtwork(channel.feedUrl, channel.title, parsed.channel.imageUrl);
+      }
       mergeEpisodes(parsed.episodes);
       if (forceRefresh) {
         showToast(`${parsed.episodes.length} episódio(s) sincronizado(s) do RSS.`);
@@ -171,13 +179,13 @@ export function ChannelDetailView({ channel, onBack, onOpenEpisode }: ChannelDet
 
       {/* Android ChannelDetails Hero Gradient Stage */}
       <section className="channel-hero-stage" data-testid="channel_hero_stage">
-        <img
-          src={channel.imageUrl || '/lydracast-icon.jpg'}
+        <PodcastArtwork
+          src={channel.imageUrl}
           alt={channel.title}
+          title={channel.title}
+          author={channel.author}
+          feedUrl={channel.feedUrl}
           className="channel-hero-art"
-          onError={(e) => {
-            e.currentTarget.src = '/lydracast-icon.jpg';
-          }}
         />
         <button
           type="button"
@@ -257,8 +265,19 @@ export function ChannelDetailView({ channel, onBack, onOpenEpisode }: ChannelDet
           </div>
 
           {feedError && (
-            <div className="card" style={{ borderColor: 'var(--live-red)', color: 'var(--live-red)', fontSize: 12 }}>
-              {feedError}
+            <div className="card" style={{ borderColor: 'var(--live-red)', color: 'var(--live-red)', fontSize: 12, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+              <span>{feedError}</span>
+              {channel.feedUrl && (
+                <a
+                  href={channel.feedUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="quick-chip"
+                  style={{ height: 32 }}
+                >
+                  Abrir feed RSS
+                </a>
+              )}
             </div>
           )}
 

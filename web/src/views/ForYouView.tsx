@@ -19,6 +19,7 @@ import {
   type ForYouDrawerMode,
 } from '../components/ForYouCardInlineDrawer';
 import { ForYouFiltersModal } from '../components/ForYouFiltersModal';
+import { PodcastArtwork } from '../components/PodcastArtwork';
 import { useAppState } from '../services/appState';
 import { useAudioEngine } from '../services/audioEngine';
 import type { ForYouDurationFilter, PodcastEpisode } from '../types/models';
@@ -207,10 +208,13 @@ export function ForYouView({ onOpenEpisode, onOpenSettings }: ForYouViewProps) {
                 onClick={() => onOpenEpisode(ep)}
                 data-testid={`foryou_card_${ep.id}`}
               >
-                <img
-                  src={ep.creatorAvatar || '/lydracast-icon.jpg'}
+                <PodcastArtwork
+                  src={ep.creatorAvatar}
                   alt=""
-                  aria-hidden="true"
+                  title={ep.creatorName}
+                  author={ep.creatorName}
+                  feedUrl={ep.feedUrl}
+                  ariaHidden
                   className="foryou-card-bg"
                 />
                 <div className="foryou-snap-scrim" aria-hidden="true" />
@@ -255,13 +259,13 @@ export function ForYouView({ onOpenEpisode, onOpenSettings }: ForYouViewProps) {
                     </div>
 
                     <div className="foryou-snap-center">
-                      <img
-                        src={ep.creatorAvatar || '/lydracast-icon.jpg'}
+                      <PodcastArtwork
+                        src={ep.creatorAvatar}
                         alt={ep.title}
+                        title={ep.creatorName}
+                        author={ep.creatorName}
+                        feedUrl={ep.feedUrl}
                         className="foryou-card-art"
-                        onError={(e) => {
-                          e.currentTarget.src = '/lydracast-icon.jpg';
-                        }}
                       />
                       <div style={{ minWidth: 0, display: 'grid', gap: 5 }}>
                         <h3 style={{ margin: 0, fontSize: 16, fontWeight: 900, lineHeight: 1.25 }} className="truncate-2">

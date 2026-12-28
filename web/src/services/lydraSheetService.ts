@@ -1,5 +1,6 @@
 import { CURATED_CHANNELS } from '../data/curatedData';
 import type { PodcastChannel } from '../types/models';
+import { getCachedRecoveredArtwork, normalizeArtworkUrl } from './artworkRecoveryService';
 import { fetchWithCorsFallback, isSafeHttpUrl } from './rssAndProxy';
 
 export const LYDRA_SHEET_CSV_URL =
@@ -76,13 +77,15 @@ function inferLanguageAndCountry(item: SheetFeedItem): { language: string; count
 
 function sheetItemToChannel(item: SheetFeedItem): PodcastChannel {
   const meta = inferLanguageAndCountry(item);
+  const cachedArt = getCachedRecoveredArtwork(item.rssUrl, item.podcastName);
+  const normalizedArt = item.imageUrl ? normalizeArtworkUrl(item.imageUrl) : '';
   return {
     id: stableChannelId(item.rssUrl),
     title: item.podcastName,
     author: item.author,
     description: item.author ? `Por ${item.author}` : undefined,
     feedUrl: item.rssUrl,
-    imageUrl: item.imageUrl || '/lydracast-icon.jpg',
+    imageUrl: cachedArt || normalizedArt || '/lydracast-icon.jpg',
     category: item.categoryName || 'Geral',
     language: meta.language,
     country: meta.country,
@@ -147,7 +150,17 @@ export function parseLydraSheetCsv(csvText: string): SheetFeedItem[] {
   const authorIdx = col('author', 4);
   const sectionIdx = col('sectionplacement', 5);
   const rssIdx = col('rssurl', 6);
-  const imgIdx = headerMap.get('imageurl') ?? headerMap.get('image') ?? 7;
+  const imgIdx =
+    headerMap.get('imageurl') ??
+    headerMap.get('image') ??
+    headerMap.get('artworkurl') ??
+    headerMap.get('artwork') ??
+    headerMap.get('coverurl') ??
+    headerMap.get('cover') ??
+    headerMap.get('thumbnail') ??
+    headerMap.get('logo') ??
+    headerMap.get('foto') ??
+    7;
 
   const items: SheetFeedItem[] = [];
   for (let i = 1; i < rows.length; i += 1) {
@@ -162,7 +175,7 @@ export function parseLydraSheetCsv(csvText: string): SheetFeedItem[] {
       author: (row[authorIdx] ?? '').trim() || 'Autor',
       sectionPlacement: ((row[sectionIdx] ?? '').trim() || 'curadoria').toLowerCase(),
       rssUrl,
-      imageUrl: isSafeHttpUrl(rawImg) ? rawImg : '',
+      imageUrl: isSafeHttpUrl(rawImg) ? normalizeArtworkUrl(rawImg) : '',
     });
   }
   return items;

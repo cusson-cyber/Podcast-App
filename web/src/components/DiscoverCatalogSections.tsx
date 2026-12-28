@@ -22,6 +22,7 @@ import {
 import { useState, type FormEvent } from 'react';
 import { fetchAndParseRss, type ParsedFeedResult } from '../services/rssAndProxy';
 import type { PodcastChannel } from '../types/models';
+import { PodcastArtwork } from './PodcastArtwork';
 
 export function CategoryGlyph({ category }: { category: string }) {
   const c = category.toLowerCase();
@@ -107,14 +108,14 @@ export function CuratedPodcastCard({
       data-testid={`discover_card_${channel.id}`}
     >
       <div className="discover-art-box">
-        <img
-          src={channel.imageUrl || '/lydracast-icon.jpg'}
+        <PodcastArtwork
+          src={channel.imageUrl}
           alt={channel.title}
+          title={channel.title}
+          author={channel.author}
+          feedUrl={channel.feedUrl}
           className="discover-art-img"
           loading="lazy"
-          onError={(e) => {
-            e.currentTarget.src = '/lydracast-icon.jpg';
-          }}
         />
         <button
           type="button"
@@ -161,14 +162,14 @@ export function DiscoverListRow({
       style={{ flex: 1, minWidth: 0, cursor: 'pointer' }}
       onClick={() => onOpen(channel)}
     >
-      <img
-        src={channel.imageUrl || '/lydracast-icon.jpg'}
+      <PodcastArtwork
+        src={channel.imageUrl}
         alt={channel.title}
+        title={channel.title}
+        author={channel.author}
+        feedUrl={channel.feedUrl}
         className="radio-list-art"
         loading="lazy"
-        onError={(e) => {
-          e.currentTarget.src = '/lydracast-icon.jpg';
-        }}
       />
       <div style={{ flex: 1, minWidth: 0 }}>
         <div style={{ fontSize: 14, fontWeight: 700 }} className="truncate-1">
@@ -322,9 +323,12 @@ export function ManualRssModal({
         {preview && (
           <div className="card" style={{ marginTop: 14, display: 'grid', gap: 10 }}>
             <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
-              <img
-                src={preview.channel.imageUrl || '/lydracast-icon.jpg'}
+              <PodcastArtwork
+                src={preview.channel.imageUrl}
                 alt={preview.channel.title}
+                title={preview.channel.title}
+                author={preview.channel.author}
+                feedUrl={preview.channel.feedUrl}
                 style={{ width: 52, height: 52, borderRadius: 10, objectFit: 'cover' }}
               />
               <div style={{ flex: 1, minWidth: 0 }}>

@@ -29,6 +29,8 @@ const MIME_TYPES = {
 
 const ALLOWED_PROXY_TYPES = [
   'audio/',
+  'image/',
+  'text/html',
   'application/rss+xml',
   'application/atom+xml',
   'application/xml',
@@ -120,9 +122,9 @@ async function handleProxy(req, res, urlObj) {
     return;
   }
 
-  let safeUrl;
+  let currentUrl;
   try {
-    safeUrl = await assertPublicHttpUrl(target);
+    currentUrl = await assertPublicHttpUrl(target);
   } catch (err) {
     sendJson(res, 400, { error: err.message || 'URL bloqueada.' });
     return;
@@ -134,26 +136,29 @@ async function handleProxy(req, res, urlObj) {
   }
 
   try {
-    let upstream = await fetch(safeUrl.toString(), {
-      method: req.method,
-      headers,
-      redirect: 'manual',
-      signal: AbortSignal.timeout(25000),
-    });
-
-    if (upstream.status >= 300 && upstream.status < 400) {
-      const location = upstream.headers.get('location');
-      if (!location) {
-        sendJson(res, 502, { error: 'Redirecionamento inválido.' });
-        return;
-      }
-      const nextUrl = await assertPublicHttpUrl(new URL(location, safeUrl).toString());
-      upstream = await fetch(nextUrl.toString(), {
+    let upstream = null;
+    for (let hop = 0; hop < 5; hop += 1) {
+      upstream = await fetch(currentUrl.toString(), {
         method: req.method,
         headers,
         redirect: 'manual',
         signal: AbortSignal.timeout(25000),
       });
+      if (upstream.status >= 300 && upstream.status < 400) {
+        const location = upstream.headers.get('location');
+        if (!location) {
+          sendJson(res, 502, { error: 'Redirecionamento inválido.' });
+          return;
+        }
+        currentUrl = await assertPublicHttpUrl(new URL(location, currentUrl).toString());
+        continue;
+      }
+      break;
+    }
+
+    if (!upstream) {
+      sendJson(res, 502, { error: 'Sem resposta do servidor remoto.' });
+      return;
     }
 
     const ct = upstream.headers.get('content-type') || '';

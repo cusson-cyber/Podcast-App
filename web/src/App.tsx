@@ -1,5 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { FullPlayerModal } from './components/FullPlayerModal';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import { MiniPlayer } from './components/MiniPlayer';
 import { NavShell } from './components/NavShell';
 import { UpNextQueueSheet } from './components/PlayerSheets';
@@ -9,20 +8,64 @@ import { AudioEngineProvider, useAudioEngine } from './services/audioEngine';
 import { getChannelProfileKey } from './services/ratingService';
 import { formatDurationMs } from './services/rssAndProxy';
 import type { AppScreen, PodcastEpisode } from './types/models';
-import { AiInsightsView } from './views/AiInsightsView';
-import { ChannelDetailView } from './views/ChannelDetailView';
-import { DiscoverView } from './views/DiscoverView';
-import { EpisodeDetailView } from './views/EpisodeDetailView';
-import { ForYouView } from './views/ForYouView';
-import { InboxView } from './views/InboxView';
-import { LiveRoomView, LiveRoomsHubView } from './views/LiveRoomsView';
-import { FiltersView, HistoryView, PlaylistsView } from './views/PlaylistsFiltersViews';
-import { PodcastsView } from './views/PodcastsView';
-import { ProfileView } from './views/ProfileView';
-import { RadioDetailView } from './views/RadioDetailView';
-import { RadiosView } from './views/RadiosView';
-import { SettingsView } from './views/SettingsView';
-import { SmartFolderDetailView, SmartFoldersView } from './views/SmartFoldersView';
+
+const FullPlayerModal = lazy(() =>
+  import('./components/FullPlayerModal').then((m) => ({ default: m.FullPlayerModal }))
+);
+const AiInsightsView = lazy(() =>
+  import('./views/AiInsightsView').then((m) => ({ default: m.AiInsightsView }))
+);
+const ChannelDetailView = lazy(() =>
+  import('./views/ChannelDetailView').then((m) => ({ default: m.ChannelDetailView }))
+);
+const DiscoverView = lazy(() =>
+  import('./views/DiscoverView').then((m) => ({ default: m.DiscoverView }))
+);
+const EpisodeDetailView = lazy(() =>
+  import('./views/EpisodeDetailView').then((m) => ({ default: m.EpisodeDetailView }))
+);
+const ForYouView = lazy(() =>
+  import('./views/ForYouView').then((m) => ({ default: m.ForYouView }))
+);
+const InboxView = lazy(() =>
+  import('./views/InboxView').then((m) => ({ default: m.InboxView }))
+);
+const LiveRoomView = lazy(() =>
+  import('./views/LiveRoomsView').then((m) => ({ default: m.LiveRoomView }))
+);
+const LiveRoomsHubView = lazy(() =>
+  import('./views/LiveRoomsView').then((m) => ({ default: m.LiveRoomsHubView }))
+);
+const FiltersView = lazy(() =>
+  import('./views/PlaylistsFiltersViews').then((m) => ({ default: m.FiltersView }))
+);
+const HistoryView = lazy(() =>
+  import('./views/PlaylistsFiltersViews').then((m) => ({ default: m.HistoryView }))
+);
+const PlaylistsView = lazy(() =>
+  import('./views/PlaylistsFiltersViews').then((m) => ({ default: m.PlaylistsView }))
+);
+const PodcastsView = lazy(() =>
+  import('./views/PodcastsView').then((m) => ({ default: m.PodcastsView }))
+);
+const ProfileView = lazy(() =>
+  import('./views/ProfileView').then((m) => ({ default: m.ProfileView }))
+);
+const RadioDetailView = lazy(() =>
+  import('./views/RadioDetailView').then((m) => ({ default: m.RadioDetailView }))
+);
+const RadiosView = lazy(() =>
+  import('./views/RadiosView').then((m) => ({ default: m.RadiosView }))
+);
+const SettingsView = lazy(() =>
+  import('./views/SettingsView').then((m) => ({ default: m.SettingsView }))
+);
+const SmartFolderDetailView = lazy(() =>
+  import('./views/SmartFoldersView').then((m) => ({ default: m.SmartFolderDetailView }))
+);
+const SmartFoldersView = lazy(() =>
+  import('./views/SmartFoldersView').then((m) => ({ default: m.SmartFoldersView }))
+);
 
 function LydraShell({
   updateAvailable,
@@ -119,6 +162,7 @@ function LydraShell({
           </div>
         )}
 
+        <Suspense fallback={<div className="card" style={{ textAlign: 'center', padding: 24, fontSize: 13, color: 'var(--text-secondary)' }}>A carregar...</div>}>
         {screen.name === 'settings' ? (
           <SettingsView onBack={() => setScreen({ name: 'tab', tab: 'profile' })} />
         ) : screen.name === 'ai_insights' ? (
@@ -196,6 +240,7 @@ function LydraShell({
         ) : (
           <ProfileView onNavigate={setScreen} />
         )}
+        </Suspense>
       </NavShell>
 
       <MiniPlayer
@@ -205,16 +250,18 @@ function LydraShell({
         onOpenQueue={() => setShowQueueSheet(true)}
       />
 
-      {showFullPlayer && (
-        <FullPlayerModal
-          onClose={() => setShowFullPlayer(false)}
-          onOpenEpisodeDetail={openEpisode}
-          onOpenSettings={() => {
-            setShowFullPlayer(false);
-            setScreen({ name: 'settings' });
-          }}
-        />
-      )}
+      <Suspense fallback={null}>
+        {showFullPlayer && (
+          <FullPlayerModal
+            onClose={() => setShowFullPlayer(false)}
+            onOpenEpisodeDetail={openEpisode}
+            onOpenSettings={() => {
+              setShowFullPlayer(false);
+              setScreen({ name: 'settings' });
+            }}
+          />
+        )}
+      </Suspense>
 
       {showQueueSheet && <UpNextQueueSheet onClose={() => setShowQueueSheet(false)} />}
 

@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { EpisodeDetailSections } from '../components/EpisodeDetailSections';
 import { ExportStudyModal } from '../components/ExportStudyModal';
+import { PodcastArtwork } from '../components/PodcastArtwork';
 import { QuoteCardModal } from '../components/QuoteCardModal';
 import { useAppState } from '../services/appState';
 import { useAudioEngine } from '../services/audioEngine';
@@ -227,9 +228,12 @@ export function EpisodeDetailView({
 
       {/* Square Artwork & Metadata */}
       <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', textAlign: 'center', gap: 10 }}>
-        <img
-          src={episode.creatorAvatar || '/lydracast-icon.jpg'}
+        <PodcastArtwork
+          src={episode.creatorAvatar}
           alt={episode.title}
+          title={episode.creatorName}
+          author={episode.creatorName}
+          feedUrl={episode.feedUrl}
           style={{
             width: 'min(220px, 60vw)',
             aspectRatio: '1',
@@ -237,9 +241,6 @@ export function EpisodeDetailView({
             objectFit: 'cover',
             border: '1px solid var(--outline)',
             background: 'var(--surface-elevated)',
-          }}
-          onError={(e) => {
-            e.currentTarget.src = '/icon.svg';
           }}
         />
         <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--primary)' }}>

@@ -17,6 +17,7 @@ import {
   readCachedSheetCatalog,
   type SheetCatalog,
 } from '../services/lydraSheetService';
+import { cacheRecoveredArtwork } from '../services/artworkRecoveryService';
 import { fetchAndParseRss, isSafeHttpUrl } from '../services/rssAndProxy';
 import type { PodcastChannel } from '../types/models';
 
@@ -178,7 +179,16 @@ export function DiscoverView({ onOpenChannel }: DiscoverViewProps) {
     }
     setPreviewingId(ch.id);
     try {
-      const parsed = await fetchAndParseRss(ch.feedUrl, { country: ch.country, category: ch.category });
+      const parsed = await fetchAndParseRss(ch.feedUrl, {
+        country: ch.country,
+        category: ch.category,
+        channelTitle: ch.title,
+        author: ch.author,
+        channelId: ch.id,
+      });
+      if (parsed.channel.imageUrl) {
+        cacheRecoveredArtwork(ch.feedUrl, ch.title, parsed.channel.imageUrl);
+      }
       if (parsed.episodes.length === 0) {
         showToast('Este feed não tem episódios reproduzíveis.');
         return;

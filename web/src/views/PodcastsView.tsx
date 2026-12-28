@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import { ContinueListeningCarousel } from '../components/ContinueListeningCarousel';
 import { GlobalSearchModal } from '../components/GlobalSearchModal';
+import { PodcastArtwork } from '../components/PodcastArtwork';
 import { PodcastsImportDrawer } from '../components/PodcastsImportDrawer';
 import { useAppState } from '../services/appState';
 import { useAudioEngine } from '../services/audioEngine';
@@ -333,13 +334,13 @@ export function PodcastsView({
                 onClick={() => onOpenChannel(ch)}
                 data-testid={`podcast_tile_${ch.id}`}
               >
-                <img
-                  src={ch.imageUrl || '/lydracast-icon.jpg'}
+                <PodcastArtwork
+                  src={ch.imageUrl}
                   alt={ch.title}
+                  title={ch.title}
+                  author={ch.author}
+                  feedUrl={ch.feedUrl}
                   className="podcast-bleed-img"
-                  onError={(e) => {
-                    e.currentTarget.src = '/lydracast-icon.jpg';
-                  }}
                 />
                 {unplayed > 0 && (
                   <div className="bleed-badge-cluster">
@@ -383,13 +384,13 @@ export function PodcastsView({
               onClick={() => onOpenChannel(ch)}
             >
               {activeCollection === 'ALL' && <GripVertical size={16} color="var(--text-secondary)" />}
-              <img
-                src={ch.imageUrl || '/lydracast-icon.jpg'}
+              <PodcastArtwork
+                src={ch.imageUrl}
                 alt={ch.title}
+                title={ch.title}
+                author={ch.author}
+                feedUrl={ch.feedUrl}
                 className="radio-list-art"
-                onError={(e) => {
-                  e.currentTarget.src = '/lydracast-icon.jpg';
-                }}
               />
               <div style={{ flex: 1, minWidth: 0 }}>
                 <div style={{ fontSize: 14, fontWeight: 700 }} className="truncate-1">{ch.title}</div>
