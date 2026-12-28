@@ -235,6 +235,8 @@ function LydraShell({
         ) : screen.tab === 'foryou' ? (
           <ForYouView
             onOpenEpisode={openEpisode}
+            onOpenChannel={(channel) => setScreen({ name: 'channel_detail', channel })}
+            onOpenFullPlayer={() => setShowFullPlayer(true)}
             onOpenSettings={() => setScreen({ name: 'settings' })}
           />
         ) : (

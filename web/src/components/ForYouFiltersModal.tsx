@@ -8,20 +8,22 @@ interface ForYouFiltersModalProps {
   category: string;
   language: string;
   duration: ForYouDurationFilter;
+  isUsingExternal: boolean;
   onApply: (
     country: string,
     category: string,
     language: string,
     duration: ForYouDurationFilter
   ) => void;
+  onForceExternalSearch: () => void;
   onClose: () => void;
 }
 
 const DURATIONS: Array<{ id: ForYouDurationFilter; label: string }> = [
   { id: 'all', label: 'Qualquer' },
-  { id: 'short', label: 'Curto (< 15m)' },
-  { id: 'medium', label: 'Médio (15-45m)' },
-  { id: 'long', label: 'Longo (45m+)' },
+  { id: 'short', label: 'Até 15m' },
+  { id: 'medium', label: '15–45m' },
+  { id: 'long', label: '45m+' },
 ];
 
 const LANGUAGES = ['Todas', 'PT', 'EN', 'FR'];
@@ -31,7 +33,9 @@ export function ForYouFiltersModal({
   category,
   language,
   duration,
+  isUsingExternal,
   onApply,
+  onForceExternalSearch,
   onClose,
 }: ForYouFiltersModalProps) {
   const [draftCountry, setDraftCountry] = useState(country);
@@ -56,7 +60,7 @@ export function ForYouFiltersModal({
     >
       <div className="modal-sheet" onClick={(e) => e.stopPropagation()} style={{ maxHeight: '85dvh', overflowY: 'auto' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
-          <h2 style={{ margin: 0, fontSize: 18, fontWeight: 900 }}>Filtros Para Você</h2>
+          <h2 style={{ margin: 0, fontSize: 18, fontWeight: 900 }}>Filtros e Catálogo Externo</h2>
           <button type="button" className="icon-btn-uniform" onClick={onClose} aria-label="Fechar filtros">
             <X size={20} />
           </button>
@@ -130,6 +134,36 @@ export function ForYouFiltersModal({
               ))}
             </div>
           </div>
+
+          <button
+            type="button"
+            className={`chip${isUsingExternal ? ' selected' : ''}`}
+            style={{
+              width: '100%',
+              justifyContent: 'flex-start',
+              textAlign: 'left',
+              padding: '12px 14px',
+              borderRadius: 16,
+              height: 'auto',
+              minHeight: 56,
+              flexDirection: 'column',
+              alignItems: 'flex-start',
+              gap: 2,
+            }}
+            onClick={() => {
+              onApply(draftCountry, draftCategory, draftLang, draftDuration);
+              onForceExternalSearch();
+              onClose();
+            }}
+            data-testid="foryou_force_external_btn"
+          >
+            <span style={{ fontSize: 13.5, fontWeight: 800 }}>
+              Forçar busca fora do LydraCast
+            </span>
+            <span style={{ fontSize: 11, fontWeight: 500, color: 'var(--text-secondary)', whiteSpace: 'normal', lineHeight: 1.35 }}>
+              Pesquisar episódios nos diretórios globais Apple Podcasts para estes filtros.
+            </span>
+          </button>
         </div>
 
         <div style={{ display: 'flex', gap: 10, marginTop: 18 }}>

@@ -159,6 +159,37 @@ export async function generateEpisodeSummary(
   };
 }
 
+export async function generateEpisodeAiHook(
+  episode: PodcastEpisode,
+  override?: ByokProviderEntry,
+  signal?: AbortSignal
+): Promise<{ hookLine: string; keyPoints: string[]; skipIntroSeconds: number } | null> {
+  const entry = requireEntry(override);
+  const system =
+    'És o curador de descoberta rápida do LydraCast. Responde apenas JSON válido sem Markdown: {"hookLine":"...","keyPoints":["..."],"skipIntroSeconds":45}.';
+  const prompt = [
+    `Gera em português um gancho curto e direto ("Por que ouvir?") para:`,
+    `Título: ${episode.title}`,
+    `Canal: ${episode.creatorName}`,
+    `Categoria: ${episode.topic}`,
+    `Descrição: ${episode.description.slice(0, 700)}`,
+  ].join('\n');
+  const raw = await generateText(entry, system, prompt, signal);
+  const parsed = extractJsonBlock<{
+    hookLine?: string;
+    keyPoints?: string[];
+    skipIntroSeconds?: number;
+  }>(raw);
+  if (!parsed?.hookLine) return null;
+  return {
+    hookLine: parsed.hookLine.trim(),
+    keyPoints: Array.isArray(parsed.keyPoints)
+      ? parsed.keyPoints.filter((k) => typeof k === 'string' && k.trim()).slice(0, 3)
+      : [],
+    skipIntroSeconds: Math.max(10, Math.min(240, Math.round(Number(parsed.skipIntroSeconds) || 45))),
+  };
+}
+
 export async function generateEpisodeChapters(
   episode: PodcastEpisode,
   transcriptText: string,
