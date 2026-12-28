@@ -21,6 +21,7 @@ import {
   saveUserPodcastRating,
 } from '../services/ratingService';
 import { fetchAndParseRss, formatDurationMs } from '../services/rssAndProxy';
+import { isChannelSubscribed, normalizeFeedUrlKey } from '../services/subscriptionMatch';
 import type { PodcastChannel, PodcastEpisode } from '../types/models';
 
 interface ChannelDetailViewProps {
@@ -60,9 +61,7 @@ export function ChannelDetailView({ channel, onBack, onOpenEpisode }: ChannelDet
   const profileKey = getChannelProfileKey(channel);
   const channelProfile = getChannelPlaybackProfile(profileKey);
   const effectiveCategory = getEffectiveCategory(channel.id, channel.category);
-  const isSubscribed = state.subscribedChannels.some(
-    (c) => c.id === channel.id || c.feedUrl === channel.feedUrl
-  );
+  const isSubscribed = isChannelSubscribed(state.subscribedChannels, channel);
 
   useEffect(() => {
     setRating(0);
@@ -74,13 +73,14 @@ export function ChannelDetailView({ channel, onBack, onOpenEpisode }: ChannelDet
       .catch(() => undefined);
   }, [channel, user]);
 
-  const channelEpisodes = useMemo(
-    () =>
-      state.episodes.filter(
-        (ep) => ep.channelId === channel.id || ep.feedUrl === channel.feedUrl
-      ),
-    [channel.feedUrl, channel.id, state.episodes]
-  );
+  const channelEpisodes = useMemo(() => {
+    const chFeed = normalizeFeedUrlKey(channel.feedUrl);
+    return state.episodes.filter((ep) => {
+      const epFeed = normalizeFeedUrlKey(ep.feedUrl);
+      if (chFeed && epFeed) return epFeed === chFeed;
+      return ep.channelId === channel.id;
+    });
+  }, [channel.feedUrl, channel.id, state.episodes]);
 
   const episodes = useMemo(() => {
     let base = unplayedOnly

@@ -17,6 +17,7 @@ import type {
 } from '../types/models';
 import { ensureFirebase } from './authService';
 import { isSafeHttpUrl } from './rssAndProxy';
+import { sanitizeRemoteOrStoredArtwork } from './subscriptionMatch';
 
 /** Canonical podcast ID matching Android `PodcastChannel.getCanonicalId()`. */
 export function getCanonicalPodcastId(ch: { id?: string; feedUrl?: string; title?: string }): string {
@@ -57,7 +58,7 @@ export function normalizeRemoteChannel(
     title: title || 'Podcast',
     author: (typeof raw.author === 'string' && raw.author.trim()) || title || 'Podcast',
     feedUrl: safeFeedUrl,
-    imageUrl: isSafeHttpUrl(raw.imageUrl) ? String(raw.imageUrl) : '/lydracast-icon.jpg',
+    imageUrl: isSafeHttpUrl(raw.imageUrl) ? sanitizeRemoteOrStoredArtwork(String(raw.imageUrl), '') : '',
     category: String(raw.category || 'Podcast'),
     language: String(raw.language || 'Português'),
     country: (typeof raw.country === 'string' && raw.country.trim()) || 'Internacional',
@@ -66,11 +67,12 @@ export function normalizeRemoteChannel(
 }
 
 export function toActiveEpisodeSnapshot(ep: PodcastEpisode): ActiveEpisodeSnapshot {
+  const safeArt = sanitizeRemoteOrStoredArtwork(ep.creatorAvatar, '');
   return {
     id: String(ep.id || '').slice(0, 500),
     title: String(ep.title || 'Episódio').slice(0, 300),
     creatorName: String(ep.creatorName || 'Podcast').slice(0, 180),
-    creatorAvatar: isSafeHttpUrl(ep.creatorAvatar) ? String(ep.creatorAvatar).slice(0, 600) : '',
+    creatorAvatar: isSafeHttpUrl(safeArt) ? safeArt.slice(0, 600) : '',
     audioUrl: isSafeHttpUrl(ep.audioUrl) ? String(ep.audioUrl).slice(0, 800) : '',
     feedUrl: isSafeHttpUrl(ep.feedUrl) ? String(ep.feedUrl).slice(0, 600) : '',
     topic: String(ep.topic || 'Podcast').slice(0, 100),
@@ -90,14 +92,13 @@ export function snapshotToEpisode(
   const mins = Math.floor(durMs / 60000);
   const secs = Math.floor((durMs % 60000) / 1000);
   const fullDuration = durMs > 0 ? `${mins}:${String(secs).padStart(2, '0')}` : '0:00';
+  const safeArt = sanitizeRemoteOrStoredArtwork(snap.creatorAvatar, '');
   return {
     id: String(snap.id || snap.title),
     title: String(snap.title || 'Episódio'),
     description: String(snap.description || ''),
     creatorName: String(snap.creatorName || 'Podcast'),
-    creatorAvatar: isSafeHttpUrl(snap.creatorAvatar)
-      ? String(snap.creatorAvatar)
-      : '/lydracast-icon.jpg',
+    creatorAvatar: isSafeHttpUrl(safeArt) ? safeArt : '',
     channelId: String(snap.feedUrl || snap.creatorName || 'handoff'),
     feedUrl: isSafeHttpUrl(snap.feedUrl) ? String(snap.feedUrl) : '',
     topic: String(snap.topic || 'Podcast'),

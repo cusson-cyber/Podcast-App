@@ -12,6 +12,7 @@ import {
 } from '../components/ForYouHeaderAndModals';
 import { PodcastArtwork } from '../components/PodcastArtwork';
 import type { ForYouRecommendation } from '../services/forYouEngine';
+import { isEpisodeFromSubscribedChannel } from '../services/subscriptionMatch';
 import { useForYouController } from '../services/useForYouController';
 import type { PodcastChannel, PodcastEpisode } from '../types/models';
 
@@ -182,10 +183,7 @@ export function ForYouTab({
             isLiked={ctrl.likedSet.has(ep.id)}
             isQueued={state.queue.includes(ep.id)}
             isBookmarked={state.bookmarks.some((b) => b.episodeId === ep.id)}
-            isSubscribed={
-              ctrl.subscribedKeys.has(ep.channelId) ||
-              (Boolean(ep.feedUrl) && ctrl.subscribedKeys.has(ep.feedUrl))
-            }
+            isSubscribed={isEpisodeFromSubscribedChannel(state.subscribedChannels, ep)}
             drawerMode={drawerMode}
             getSignalLevel={audio.getSignalLevel}
             onTogglePlayPause={() => ctrl.handleTogglePlay(activeRec)}

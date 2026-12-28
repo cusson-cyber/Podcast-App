@@ -2,6 +2,9 @@ import { CURATED_CHANNELS } from '../data/curatedData';
 import type { PodcastChannel } from '../types/models';
 import { getCachedRecoveredArtwork, normalizeArtworkUrl } from './artworkRecoveryService';
 import { fetchWithCorsFallback, isSafeHttpUrl } from './rssAndProxy';
+import { normalizeFeedUrlKey } from './subscriptionMatch';
+
+export { normalizeFeedUrlKey };
 
 export const LYDRA_SHEET_CSV_URL =
   'https://docs.google.com/spreadsheets/d/1eF_d9jVFSVQoPFJPClUX4MtoO4pF_ZJ-wU-HcQ45-zY/export?format=csv';
@@ -35,15 +38,6 @@ export interface SheetCatalog {
 interface StoredSheetCache {
   items: SheetFeedItem[];
   fetchedAtMs: number;
-}
-
-export function normalizeFeedUrlKey(raw: string): string {
-  return raw
-    .trim()
-    .toLowerCase()
-    .replace(/^https?:\/\//, '')
-    .replace(/^www\./, '')
-    .replace(/\/+$/, '');
 }
 
 function stableChannelId(feedUrl: string): string {

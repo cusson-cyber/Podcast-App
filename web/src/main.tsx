@@ -8,6 +8,7 @@ import './styles/android-identity.css';
 import './styles/parity.css';
 import './styles/discover-parity.css';
 import './styles/foryou-immersive.css';
+import './styles/filters.css';
 
 if ('serviceWorker' in navigator && import.meta.env.PROD) {
   window.addEventListener('load', () => {

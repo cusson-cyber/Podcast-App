@@ -61,6 +61,15 @@ function resolveCountryTargets(
   ];
 }
 
+function stableExternalId(seed: string): string {
+  let h = 2166136261;
+  for (let i = 0; i < seed.length; i += 1) {
+    h ^= seed.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return `ext-${(h >>> 0).toString(36)}`;
+}
+
 export async function searchExternalForYouEpisodes(params: {
   category: string;
   country: string;
@@ -93,7 +102,7 @@ export async function searchExternalForYouEpisodes(params: {
                 ? item.feedUrl.trim()
                 : collectionId > 0
                   ? `https://podcasts.apple.com/podcast/id${collectionId}`
-                  : audioUrl;
+                  : '';
             const artwork = item.artworkUrl600 || item.artworkUrl160 || item.artworkUrl100 || '';
             const durMs = Math.max(
               120_000,
@@ -103,6 +112,7 @@ export async function searchExternalForYouEpisodes(params: {
               params.category && params.category !== 'Todos'
                 ? params.category
                 : (item.primaryGenreName || 'Podcast').trim();
+            const creatorName = (item.artistName || item.collectionName || 'Podcast Externo').trim();
 
             return {
               id: item.trackId ? `ext_apple_${item.trackId}` : `ext_apple_${title.length}_${durMs}`,
@@ -112,9 +122,11 @@ export async function searchExternalForYouEpisodes(params: {
                 .replace(/\s+/g, ' ')
                 .trim()
                 .slice(0, 500),
-              creatorName: (item.artistName || item.collectionName || 'Podcast Externo').trim(),
+              creatorName,
               creatorAvatar: isSafeHttpUrl(artwork) ? artwork : '/lydracast-icon.jpg',
-              channelId: collectionId ? `apple-${collectionId}` : `ext-${target.store.toLowerCase()}`,
+              channelId: collectionId
+                ? `apple-${collectionId}`
+                : stableExternalId(`${feedUrl}|${creatorName}|${title}`),
               feedUrl,
               topic,
               language: target.lang,

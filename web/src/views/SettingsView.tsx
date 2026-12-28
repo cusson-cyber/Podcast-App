@@ -1,13 +1,14 @@
 import { useState } from 'react';
 import { ArrowLeft, CheckCircle2, Cloud, KeyRound, LogOut, ShieldCheck, Trash2, XCircle } from 'lucide-react';
 import { useAppState } from '../services/appState';
+import { useAudioEngine } from '../services/audioEngine';
 import { testByokConnection } from '../services/byokAiClient';
 import { BYOK_PROVIDERS, maskApiKey, redactSecrets } from '../services/byokVault';
 import {
+  firebaseDatabaseId,
   formatAuthError,
   isFirebaseConfigured,
   signInWithGoogle,
-  signOutAccount,
 } from '../services/firebaseClient';
 import type { ByokProviderId, ThemePreference } from '../types/models';
 
@@ -33,8 +34,10 @@ export function SettingsView({ onBack }: SettingsViewProps) {
     clearAllKeys,
     setActiveByokProvider,
     syncNow,
+    signOutUser,
     showToast,
   } = useAppState();
+  const { stopAndClear } = useAudioEngine();
   const [localAuthErr, setLocalAuthErr] = useState<string | null>(null);
   const visibleAuthError = localAuthErr || authError;
 
@@ -359,18 +362,22 @@ export function SettingsView({ onBack }: SettingsViewProps) {
           Estado: <strong style={{ color: 'var(--text-primary)' }}>{syncStatus}</strong>
         </div>
         {!isFirebaseConfigured ? (
-          <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
-            Configure as variáveis públicas `VITE_FIREBASE_*` no `.env` para ativar o login Google e
-            a sincronização com o app Android.
+          <div style={{ fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.45 }}>
+            Configure as variáveis públicas `VITE_FIREBASE_*` no `.env` (base de dados{' '}
+            <code>{firebaseDatabaseId}</code>) para ativar o login Google e retomar o mesmo episódio
+            entre Web e Android.
           </div>
         ) : user ? (
           <div style={{ display: 'grid', gap: 8 }}>
             <div style={{ fontSize: 13, fontWeight: 700 }}>{user.email || user.displayName}</div>
+            <div style={{ fontSize: 11.5, color: 'var(--text-secondary)' }}>
+              Sincronização contínua ativa (Web ↔ Android · base <code>{firebaseDatabaseId}</code>).
+            </div>
             <div style={{ display: 'flex', gap: 8 }}>
               <button type="button" className="btn-primary" onClick={() => syncNow()}>
                 Sincronizar agora
               </button>
-              <button type="button" className="btn-secondary" onClick={() => signOutAccount()}>
+              <button type="button" className="btn-secondary" onClick={() => signOutUser(stopAndClear)}>
                 <LogOut size={16} /> Sair
               </button>
             </div>

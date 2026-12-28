@@ -9,7 +9,10 @@ import type {
 } from '../types/models';
 import {
   buildBackupPayload,
-  LOCAL_STATE_KEY,
+  createEmptyLocalState,
+  getDismissedHandoffKey,
+  getLocalStateKey,
+  loadInitialState,
   mergeRemoteBackup,
   type LocalPersistedState,
 } from './appStateHelpers';
@@ -22,11 +25,19 @@ import {
 } from './offlineStore';
 import { fetchWithCorsFallback } from './rssAndProxy';
 import {
+  stripFictitiousChannels,
+  stripFictitiousRadios,
+} from './subscriptionMatch';
+import {
+  buildNonProgressSyncKey,
+  hydrateChannelsEpisodes,
+  resolveRemoteHandoffCandidate,
+} from './syncHandoffHelpers';
+import {
   fetchCuratedFeedsFromFirestore,
   fetchCuratedRadiosFromFirestore,
   loadUserBackup,
   saveUserBackup,
-  snapshotToEpisode,
   subscribeCuratedFeeds,
   subscribeCuratedRadios,
   subscribeUserBackup,
@@ -53,12 +64,14 @@ export function useOfflineAndSync(
 
   const stateRef = useRef<LocalPersistedState>(state);
   const userRef = useRef<User | null>(null);
+  const stateOwnerUidRef = useRef<string | null>(null);
   const applyingRemoteRef = useRef(false);
   const initialRemoteLoadedRef = useRef(false);
   const syncTimerRef = useRef<number | null>(null);
   const lastProgressJsonRef = useRef('');
   const lastNonProgressKeyRef = useRef('');
   const unsubUserDocRef = useRef<(() => void) | null>(null);
+  const hydratedFeedsRef = useRef<Set<string>>(new Set());
 
   stateRef.current = state;
   userRef.current = user;
@@ -83,10 +96,12 @@ export function useOfflineAndSync(
     return undefined;
   }, [state.themePreference]);
 
-  // Persist local state immediately on every update.
+  // Persist local state strictly into the active owner UID namespace.
   useEffect(() => {
+    const activeUid = userRef.current?.uid ?? null;
+    if (stateOwnerUidRef.current !== activeUid) return;
     try {
-      window.localStorage.setItem(LOCAL_STATE_KEY, JSON.stringify(state));
+      window.localStorage.setItem(getLocalStateKey(stateOwnerUidRef.current), JSON.stringify(state));
     } catch {
       // Ignore quota errors.
     }
@@ -125,8 +140,8 @@ export function useOfflineAndSync(
       });
       setDownloadedMap(map);
     });
-    const unsubRadios = subscribeCuratedRadios(setFirestoreRadios);
-    const unsubFeeds = subscribeCuratedFeeds(setFirestoreChannels);
+    const unsubRadios = subscribeCuratedRadios((r) => setFirestoreRadios(stripFictitiousRadios(r)));
+    const unsubFeeds = subscribeCuratedFeeds((c) => setFirestoreChannels(stripFictitiousChannels(c)));
     completeRedirectSignIn().then(({ error }) => {
       if (error) setAuthError(error);
     });
@@ -136,6 +151,24 @@ export function useOfflineAndSync(
     };
   }, []);
 
+  const hydrateSubscribedEpisodes = useCallback(
+    (channels: PodcastChannel[], ownerUid: string | null) =>
+      hydrateChannelsEpisodes(
+        channels,
+        ownerUid,
+        stateRef.current.episodes,
+        hydratedFeedsRef.current,
+        () => (userRef.current?.uid ?? null) === ownerUid,
+        (cleanEps) =>
+          setState((prev) => {
+            const seen = new Set(prev.episodes.map((e) => e.id));
+            const added = cleanEps.filter((e) => !seen.has(e.id));
+            return added.length > 0 ? { ...prev, episodes: [...added, ...prev.episodes] } : prev;
+          })
+      ),
+    [setState]
+  );
+
   const performUpload = useCallback(
     async (
       targetState: LocalPersistedState,
@@ -144,7 +177,7 @@ export function useOfflineAndSync(
       withToast = false
     ) => {
       const currentUser = userRef.current;
-      if (!currentUser) return;
+      if (!currentUser || stateOwnerUidRef.current !== currentUser.uid) return;
       if (typeof navigator !== 'undefined' && !navigator.onLine) {
         setSyncState('offline');
         setSyncStatus('Offline');
@@ -167,7 +200,7 @@ export function useOfflineAndSync(
     [showToast]
   );
 
-  // Subscribe to auth state & attach real-time `users/{uid}` listener matching Android.
+  // Subscribe to auth state & isolate per-UID state cleanly before syncing Firestore.
   useEffect(() => {
     const teardownUserListener = () => {
       if (unsubUserDocRef.current) {
@@ -183,13 +216,25 @@ export function useOfflineAndSync(
 
     const unsubAuth = subscribeAuthUser((u) => {
       teardownUserListener();
+      const nextUid = u?.uid ?? null;
+      userRef.current = u;
+      stateOwnerUidRef.current = nextUid;
       setUser(u);
       setHandoffCandidate(null);
+      setLastSyncedAtMs(null);
+
+      const nextLocal = loadInitialState(nextUid);
+      stateRef.current = nextLocal;
+      lastProgressJsonRef.current = JSON.stringify(nextLocal.episodeProgress);
+      lastNonProgressKeyRef.current = buildNonProgressSyncKey(nextLocal);
+      setState(nextLocal);
+
       if (!u) {
         setSyncState(typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : 'local');
         setSyncStatus(typeof navigator !== 'undefined' && !navigator.onLine ? 'Offline' : 'Apenas local');
         return;
       }
+
       setAuthError(null);
       setSyncState('syncing');
       setSyncStatus('A sincronizar...');
@@ -197,37 +242,39 @@ export function useOfflineAndSync(
       unsubUserDocRef.current = subscribeUserBackup(
         u.uid,
         (remote, exists) => {
+          if (userRef.current?.uid !== u.uid) return;
           if (!exists) {
             initialRemoteLoadedRef.current = true;
-            performUpload(stateRef.current);
+            if (stateRef.current.lastUpdated > 0) {
+              performUpload(stateRef.current);
+            } else {
+              setSyncState('synced');
+              setSyncStatus('Sincronizado');
+            }
             return;
           }
           if (remote) {
             const remoteUpdatedAt = Math.trunc(Number(remote.lastUpdated) || 0);
             const localUpdatedAt = Math.trunc(Number(stateRef.current.lastUpdated) || 0);
+            let latestState = stateRef.current;
+
             if (!initialRemoteLoadedRef.current || remoteUpdatedAt > localUpdatedAt) {
               applyingRemoteRef.current = true;
-              setState((prev) => mergeRemoteBackup(prev, remote));
+              const base = localUpdatedAt === 0 ? createEmptyLocalState() : stateRef.current;
+              latestState = mergeRemoteBackup(base, remote);
+              stateRef.current = latestState;
+              lastProgressJsonRef.current = JSON.stringify(latestState.episodeProgress);
+              lastNonProgressKeyRef.current = buildNonProgressSyncKey(latestState);
+              setState(latestState);
               window.setTimeout(() => {
                 applyingRemoteRef.current = false;
               }, 120);
             }
-            if (
-              remote.activeEpisodeId &&
-              remote.lastDeviceId &&
-              remote.lastDeviceId !== 'lydra-web-pwa'
-            ) {
-              const remotePlaybackAt = Math.trunc(Number(remote.activePlaybackUpdatedAt) || remoteUpdatedAt);
-              if (remotePlaybackAt > (stateRef.current.activePlaybackUpdatedAt || 0)) {
-                setHandoffCandidate({
-                  episodeId: remote.activeEpisodeId,
-                  positionMs: Number(remote.lastPlaybackPositionMs) || 0,
-                  updatedAtMs: remotePlaybackAt,
-                  deviceName: remote.lastDeviceName || 'Android',
-                  snapshotEpisode: snapshotToEpisode(remote.activeEpisodeSnapshot),
-                });
-              }
+            if (latestState.subscribedChannels.length > 0) {
+              hydrateSubscribedEpisodes(latestState.subscribedChannels, u.uid);
             }
+            const candidate = resolveRemoteHandoffCandidate(remote, u.uid, latestState);
+            if (candidate) setHandoffCandidate(candidate);
           }
           initialRemoteLoadedRef.current = true;
           setSyncState('synced');
@@ -245,29 +292,16 @@ export function useOfflineAndSync(
       unsubAuth();
       teardownUserListener();
     };
-  }, [performUpload, setState]);
+  }, [hydrateSubscribedEpisodes, performUpload, setState]);
 
   // Debounced auto-sync: 1.8s for library/queue/prefs changes, 12s for playback progress ticks.
   useEffect(() => {
-    if (!user || !initialRemoteLoadedRef.current || applyingRemoteRef.current) return;
+    if (!user || stateOwnerUidRef.current !== user.uid) return;
+    if (!initialRemoteLoadedRef.current || applyingRemoteRef.current) return;
     if (state.lastUpdated <= 0) return;
 
     const progressJson = JSON.stringify(state.episodeProgress);
-    const nonProgressKey = JSON.stringify({
-      subs: state.subscribedChannels.map((c) => c.feedUrl || c.id),
-      queue: state.queue,
-      likes: state.likedEpisodeIds,
-      done: state.completedEpisodeIds,
-      bm: state.bookmarks.length,
-      sf: state.smartFolders.length,
-      cf: state.collectionFolders.length,
-      theme: state.themePreference,
-      speed: state.playbackSpeed,
-      intro: state.skipIntroMs,
-      outro: state.skipOutroMs,
-      auto: state.autoPlayNext,
-    });
-
+    const nonProgressKey = buildNonProgressSyncKey(state);
     const onlyProgressChanged =
       progressJson !== lastProgressJsonRef.current &&
       nonProgressKey === lastNonProgressKeyRef.current;
@@ -310,22 +344,30 @@ export function useOfflineAndSync(
   );
 
   const refreshLibrary = useCallback(async () => {
-    fetchCuratedRadiosFromFirestore().then(setFirestoreRadios);
-    fetchCuratedFeedsFromFirestore().then(setFirestoreChannels);
-    if (!userRef.current) {
+    fetchCuratedRadiosFromFirestore().then((r) => setFirestoreRadios(stripFictitiousRadios(r)));
+    fetchCuratedFeedsFromFirestore().then((c) => setFirestoreChannels(stripFictitiousChannels(c)));
+    const activeUser = userRef.current;
+    if (!activeUser) {
       showToast('Catálogo atualizado.');
       return;
     }
     setSyncState('syncing');
     setSyncStatus('A sincronizar...');
     try {
-      const remote = await loadUserBackup(userRef.current.uid);
-      if (remote) {
+      const remote = await loadUserBackup(activeUser.uid);
+      if (remote && userRef.current?.uid === activeUser.uid) {
         applyingRemoteRef.current = true;
-        setState((prev) => mergeRemoteBackup(prev, remote));
+        const merged = mergeRemoteBackup(stateRef.current, remote);
+        stateRef.current = merged;
+        setState(merged);
         window.setTimeout(() => {
           applyingRemoteRef.current = false;
         }, 120);
+        if (merged.subscribedChannels.length > 0) {
+          hydrateSubscribedEpisodes(merged.subscribedChannels, activeUser.uid);
+        }
+        const candidate = resolveRemoteHandoffCandidate(remote, activeUser.uid, merged);
+        if (candidate) setHandoffCandidate(candidate);
       }
       setSyncState('synced');
       setSyncStatus('Sincronizado');
@@ -336,7 +378,21 @@ export function useOfflineAndSync(
       setSyncStatus('Erro ao sincronizar');
       showToast('Não foi possível atualizar a biblioteca.');
     }
-  }, [setState, showToast]);
+  }, [hydrateSubscribedEpisodes, setState, showToast]);
+
+  const dismissHandoff = useCallback(() => {
+    setHandoffCandidate((prev) => {
+      if (prev && userRef.current?.uid) {
+        const sig = `${prev.episodeId}:${prev.sourceDeviceId || 'remote'}:${prev.updatedAtMs}`;
+        try {
+          window.localStorage.setItem(getDismissedHandoffKey(userRef.current.uid), sig);
+        } catch {
+          // Ignore storage errors.
+        }
+      }
+      return null;
+    });
+  }, []);
 
   const downloadEpisode = useCallback(
     async (episode: PodcastEpisode) => {
@@ -381,7 +437,7 @@ export function useOfflineAndSync(
     syncStatus,
     lastSyncedAtMs,
     handoffCandidate,
-    dismissHandoff: useCallback(() => setHandoffCandidate(null), []),
+    dismissHandoff,
     downloadEpisode,
     removeDownload,
     flushSync,

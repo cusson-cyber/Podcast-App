@@ -76,6 +76,33 @@ export function StorageManagerModal({ onClose }: { onClose: () => void }) {
               }
             />
           </label>
+          <div style={{ display: 'grid', gap: 6 }}>
+            <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)' }}>
+              Limite de downloads por canal
+            </div>
+            <div className="chip-row">
+              {[
+                { label: 'Sem limite', value: 0 },
+                { label: 'Últimos 3', value: 3 },
+                { label: 'Últimos 5', value: 5 },
+                { label: 'Últimos 10', value: 10 },
+              ].map((opt) => (
+                <button
+                  key={opt.value}
+                  type="button"
+                  className={`chip${(state.storageAutoRules.maxDownloadsPerChannel ?? 0) === opt.value ? ' selected' : ''}`}
+                  onClick={() =>
+                    setStorageAutoRules({
+                      ...state.storageAutoRules,
+                      maxDownloadsPerChannel: opt.value,
+                    })
+                  }
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </div>
           <button type="button" className="btn-secondary" onClick={handleDeleteCompleted}>
             <Trash2 size={16} /> Remover concluídos agora
           </button>

@@ -12,8 +12,16 @@ export interface ForYouBehaviorProfile {
   lastActiveMs: number;
 }
 
-const BEHAVIOR_STORAGE_KEY = 'lydra_foryou_profile_v1';
-const CATEGORY_ORDER_STORAGE_KEY = 'lydra_foryou_cat_order_v1';
+const BEHAVIOR_STORAGE_PREFIX = 'lydra_foryou_profile_v2_';
+const CATEGORY_ORDER_STORAGE_PREFIX = 'lydra_foryou_cat_order_v2_';
+
+function getBehaviorKey(uid?: string | null): string {
+  return `${BEHAVIOR_STORAGE_PREFIX}${uid || 'guest'}`;
+}
+
+function getCatOrderKey(uid?: string | null): string {
+  return `${CATEGORY_ORDER_STORAGE_PREFIX}${uid || 'guest'}`;
+}
 
 const DEFAULT_PROFILE: ForYouBehaviorProfile = {
   categoryWeights: {},
@@ -50,9 +58,9 @@ export function normalizeShowKey(feedUrl?: string, author?: string): string {
     : '';
 }
 
-export function loadBehaviorProfile(): ForYouBehaviorProfile {
+export function loadBehaviorProfile(uid?: string | null): ForYouBehaviorProfile {
   try {
-    const raw = window.localStorage.getItem(BEHAVIOR_STORAGE_KEY);
+    const raw = window.localStorage.getItem(getBehaviorKey(uid));
     if (!raw) return { ...DEFAULT_PROFILE };
     const parsed = JSON.parse(raw) as Partial<ForYouBehaviorProfile>;
     return {
@@ -71,17 +79,20 @@ export function loadBehaviorProfile(): ForYouBehaviorProfile {
   }
 }
 
-export function saveBehaviorProfile(profile: ForYouBehaviorProfile): void {
+export function saveBehaviorProfile(
+  profile: ForYouBehaviorProfile,
+  uid?: string | null
+): void {
   try {
-    window.localStorage.setItem(BEHAVIOR_STORAGE_KEY, JSON.stringify(profile));
+    window.localStorage.setItem(getBehaviorKey(uid), JSON.stringify(profile));
   } catch {
     // Ignore storage quota issues.
   }
 }
 
-export function loadCategoryOrder(): string[] {
+export function loadCategoryOrder(uid?: string | null): string[] {
   try {
-    const raw = window.localStorage.getItem(CATEGORY_ORDER_STORAGE_KEY);
+    const raw = window.localStorage.getItem(getCatOrderKey(uid));
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === 'string') : [];
@@ -90,11 +101,22 @@ export function loadCategoryOrder(): string[] {
   }
 }
 
-export function saveCategoryOrder(order: string[]): void {
+export function saveCategoryOrder(order: string[], uid?: string | null): void {
   try {
-    window.localStorage.setItem(CATEGORY_ORDER_STORAGE_KEY, JSON.stringify(order));
+    window.localStorage.setItem(getCatOrderKey(uid), JSON.stringify(order));
   } catch {
     // Ignore storage quota issues.
+  }
+}
+
+export function clearGuestForYouStorage(): void {
+  try {
+    window.localStorage.removeItem(getBehaviorKey(null));
+    window.localStorage.removeItem(getCatOrderKey(null));
+    window.localStorage.removeItem('lydra_foryou_profile_v1');
+    window.localStorage.removeItem('lydra_foryou_cat_order_v1');
+  } catch {
+    // Ignore storage issues.
   }
 }
 
@@ -136,7 +158,8 @@ function updateWeights(
 export function learnOnLike(
   profile: ForYouBehaviorProfile,
   ep: PodcastEpisode,
-  category: string
+  category: string,
+  uid?: string | null
 ): ForYouBehaviorProfile {
   const sk = normalizeShowKey(ep.feedUrl, ep.creatorName);
   const next: ForYouBehaviorProfile = {
@@ -145,14 +168,15 @@ export function learnOnLike(
     likedEpisodeIds: Array.from(new Set([ep.id, ...profile.likedEpisodeIds])).slice(0, 150),
     lastActiveMs: Date.now(),
   };
-  saveBehaviorProfile(next);
+  saveBehaviorProfile(next, uid);
   return next;
 }
 
 export function learnOnDislike(
   profile: ForYouBehaviorProfile,
   ep: PodcastEpisode,
-  category: string
+  category: string,
+  uid?: string | null
 ): ForYouBehaviorProfile {
   const sk = normalizeShowKey(ep.feedUrl, ep.creatorName);
   const next: ForYouBehaviorProfile = {
@@ -164,13 +188,14 @@ export function learnOnDislike(
     skippedEpisodeIds: Array.from(new Set([ep.id, ...profile.skippedEpisodeIds])).slice(0, 200),
     lastActiveMs: Date.now(),
   };
-  saveBehaviorProfile(next);
+  saveBehaviorProfile(next, uid);
   return next;
 }
 
 export function learnOnSubscribe(
   profile: ForYouBehaviorProfile,
-  channel: Pick<PodcastChannel, 'feedUrl' | 'title' | 'category'>
+  channel: Pick<PodcastChannel, 'feedUrl' | 'title' | 'category'>,
+  uid?: string | null
 ): ForYouBehaviorProfile {
   const sk = normalizeShowKey(channel.feedUrl, channel.title);
   const next: ForYouBehaviorProfile = {
@@ -180,14 +205,15 @@ export function learnOnSubscribe(
     sessionCount: profile.sessionCount + 1,
     lastActiveMs: Date.now(),
   };
-  saveBehaviorProfile(next);
+  saveBehaviorProfile(next, uid);
   return next;
 }
 
 export function learnBoostSimilar(
   profile: ForYouBehaviorProfile,
   ep: PodcastEpisode,
-  category: string
+  category: string,
+  uid?: string | null
 ): ForYouBehaviorProfile {
   const sk = normalizeShowKey(ep.feedUrl, ep.creatorName);
   const next: ForYouBehaviorProfile = {
@@ -195,7 +221,7 @@ export function learnBoostSimilar(
     ...updateWeights(profile, category, sk, 0.35, 0.35),
     lastActiveMs: Date.now(),
   };
-  saveBehaviorProfile(next);
+  saveBehaviorProfile(next, uid);
   return next;
 }
 
@@ -203,7 +229,8 @@ export function learnOnProgress(
   profile: ForYouBehaviorProfile,
   ep: PodcastEpisode,
   category: string,
-  ratio: number
+  ratio: number,
+  uid?: string | null
 ): ForYouBehaviorProfile {
   const sk = normalizeShowKey(ep.feedUrl, ep.creatorName);
   const delta = ratio >= 0.85 ? 0.02 : ratio <= 0.15 ? -0.02 : 0;
@@ -217,6 +244,6 @@ export function learnOnProgress(
         : profile.completedEpisodeIds,
     lastActiveMs: Date.now(),
   };
-  saveBehaviorProfile(next);
+  saveBehaviorProfile(next, uid);
   return next;
 }

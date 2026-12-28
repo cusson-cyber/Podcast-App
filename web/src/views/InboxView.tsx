@@ -2,6 +2,7 @@ import { useMemo, useRef, useState, type PointerEvent } from 'react';
 import { Archive, ArrowLeft, Inbox, ListEnd, ListStart, Play, Undo2 } from 'lucide-react';
 import { useAppState } from '../services/appState';
 import { useAudioEngine } from '../services/audioEngine';
+import { isEpisodeFromSubscribedChannel } from '../services/subscriptionMatch';
 import type { PodcastEpisode } from '../types/models';
 
 interface InboxViewProps {
@@ -134,13 +135,21 @@ export function InboxView({ onBack, onOpenEpisode }: InboxViewProps) {
   const inboxEpisodes = useMemo(() => {
     const archived = new Set(state.archivedEpisodeIds);
     const completed = new Set(state.completedEpisodeIds);
-    return state.episodes.filter((ep) => !archived.has(ep.id) && !completed.has(ep.id));
-  }, [state.archivedEpisodeIds, state.completedEpisodeIds, state.episodes]);
+    return state.episodes.filter(
+      (ep) =>
+        isEpisodeFromSubscribedChannel(state.subscribedChannels, ep) &&
+        !archived.has(ep.id) &&
+        !completed.has(ep.id)
+    );
+  }, [state.archivedEpisodeIds, state.completedEpisodeIds, state.episodes, state.subscribedChannels]);
 
   const archivedEpisodes = useMemo(() => {
     const archived = new Set(state.archivedEpisodeIds);
-    return state.episodes.filter((ep) => archived.has(ep.id));
-  }, [state.archivedEpisodeIds, state.episodes]);
+    return state.episodes.filter(
+      (ep) =>
+        isEpisodeFromSubscribedChannel(state.subscribedChannels, ep) && archived.has(ep.id)
+    );
+  }, [state.archivedEpisodeIds, state.episodes, state.subscribedChannels]);
 
   const list = tab === 'inbox' ? inboxEpisodes : archivedEpisodes;
 

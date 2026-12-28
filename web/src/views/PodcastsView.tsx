@@ -25,6 +25,7 @@ import { PodcastsImportDrawer } from '../components/PodcastsImportDrawer';
 import { useAppState } from '../services/appState';
 import { useAudioEngine } from '../services/audioEngine';
 import { formatAuthError, isFirebaseConfigured, signInWithGoogle } from '../services/firebaseClient';
+import { normalizeFeedUrlKey } from '../services/subscriptionMatch';
 import type { AppScreen, PodcastChannel, PodcastEpisode } from '../types/models';
 
 interface PodcastsViewProps {
@@ -82,9 +83,12 @@ export function PodcastsView({
     const completed = new Set(state.completedEpisodeIds);
     const map = new Map<string, { unplayed: number; progressPct: number; hasStarted: boolean }>();
     for (const ch of state.subscribedChannels) {
-      const eps = state.episodes.filter(
-        (ep) => ep.channelId === ch.id || (ch.feedUrl && ep.feedUrl === ch.feedUrl)
-      );
+      const chFeed = normalizeFeedUrlKey(ch.feedUrl);
+      const eps = state.episodes.filter((ep) => {
+        const epFeed = normalizeFeedUrlKey(ep.feedUrl);
+        if (chFeed && epFeed) return epFeed === chFeed;
+        return ep.channelId === ch.id;
+      });
       const unplayed = eps.filter((ep) => !completed.has(ep.id)).length;
       const started = eps.some((ep) => (state.episodeProgress[ep.id] || 0) > 0);
       const pct = eps.length > 0 ? Math.round(((eps.length - unplayed) / eps.length) * 100) : 0;

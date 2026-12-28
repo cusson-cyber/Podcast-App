@@ -16,12 +16,12 @@ import {
 } from 'lucide-react';
 import { StorageManagerModal } from '../components/StorageManagerModal';
 import { useAppState } from '../services/appState';
+import { useAudioEngine } from '../services/audioEngine';
 import { BYOK_PROVIDERS } from '../services/byokVault';
 import {
   formatAuthError,
   isFirebaseConfigured,
   signInWithGoogle,
-  signOutAccount,
 } from '../services/firebaseClient';
 import { clearRssCache } from '../services/rssAndProxy';
 import type { AppScreen } from '../types/models';
@@ -44,8 +44,10 @@ export function ProfileView({ onNavigate }: ProfileViewProps) {
     byokEntries,
     vaultEncrypted,
     clearAllKeys,
+    signOutUser,
     showToast,
   } = useAppState();
+  const { stopAndClear } = useAudioEngine();
   const [showStorage, setShowStorage] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [localAuthErr, setLocalAuthErr] = useState<string | null>(null);
@@ -253,7 +255,7 @@ export function ProfileView({ onNavigate }: ProfileViewProps) {
                 <button
                   type="button"
                   className="quick-chip"
-                  onClick={() => signOutAccount()}
+                  onClick={() => signOutUser(stopAndClear)}
                   data-testid="profile_sign_out_btn"
                 >
                   <LogOut size={14} /> Sair

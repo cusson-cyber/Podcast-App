@@ -187,6 +187,14 @@ export interface CustomPlaylist {
   createdAt: number;
 }
 
+export interface MagicMixPlaylist {
+  id: string;
+  title: string;
+  subtitle?: string;
+  episodeIds: string[];
+  createdAt: number;
+}
+
 export interface ListeningStats {
   totalMinutesListened: number;
   dailyListeningMinutes: Record<string, number>;
@@ -198,6 +206,7 @@ export interface ListeningStats {
 export interface StorageAutoRules {
   autoDeleteCompleted: boolean;
   maxCacheMb: number;
+  maxDownloadsPerChannel?: number;
 }
 
 export interface ByokProviderEntry {
@@ -282,6 +291,7 @@ export interface PlaybackHandoffCandidate {
   positionMs: number;
   updatedAtMs: number;
   deviceName: string;
+  sourceDeviceId?: string;
   snapshotEpisode?: PodcastEpisode;
 }
 

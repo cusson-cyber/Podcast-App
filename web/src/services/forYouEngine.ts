@@ -1,12 +1,14 @@
-import type { ForYouDurationFilter, PodcastEpisode } from '../types/models';
+import type { ForYouDurationFilter, PodcastChannel, PodcastEpisode } from '../types/models';
 import {
   clamp01,
   normalizeShowKey,
   normalizeTextKey,
   type ForYouBehaviorProfile,
 } from './forYouProfileStore';
+import { isEpisodeFromSubscribedChannel, isFictitiousEpisode } from './subscriptionMatch';
 
 export {
+  clearGuestForYouStorage,
   learnBoostSimilar,
   learnOnDislike,
   learnOnLike,
@@ -120,7 +122,7 @@ function freshnessScore(publishedAt?: string): number {
 export interface BuildFeedParams {
   localEpisodes: PodcastEpisode[];
   externalEpisodes: PodcastEpisode[];
-  subscribedKeys: Set<string>;
+  subscribedChannels: PodcastChannel[];
   completedIds: Set<string>;
   likedIds: Set<string>;
   profile: ForYouBehaviorProfile;
@@ -135,7 +137,7 @@ export interface BuildFeedParams {
 export function buildForYouFeed({
   localEpisodes,
   externalEpisodes,
-  subscribedKeys,
+  subscribedChannels,
   completedIds,
   likedIds,
   profile,
@@ -150,6 +152,7 @@ export function buildForYouFeed({
   const skipped = new Set(profile.skippedEpisodeIds);
 
   const scoreItem = (ep: PodcastEpisode, isExternal: boolean): ForYouRecommendation | null => {
+    if (isFictitiousEpisode(ep)) return null;
     const showKey = normalizeShowKey(ep.feedUrl, ep.creatorName);
     if ((showKey && blacklist.has(showKey)) || skipped.has(ep.id)) return null;
 
@@ -166,7 +169,7 @@ export function buildForYouFeed({
     }
     if (!matchesDurationFilter(ep.fullDurationMs, durationFilter)) return null;
 
-    const isSub = subscribedKeys.has(ep.channelId) || (Boolean(ep.feedUrl) && subscribedKeys.has(ep.feedUrl));
+    const isSub = isEpisodeFromSubscribedChannel(subscribedChannels, ep);
     if (completedIds.has(ep.id) && !isSub) return null;
 
     const freshness = freshnessScore(ep.publishedAt);

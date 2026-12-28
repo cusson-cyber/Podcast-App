@@ -53,7 +53,7 @@ interface AudioEngineProviderProps {
   resolveChannelProfile?: (ep: PodcastEpisode) => ChannelPlaybackProfile | undefined;
   onProgress?: (episodeId: string, positionMs: number, durationMs: number) => void;
   onEpisodeEnded?: (episodeId: string) => void;
-  onPlaybackEvent?: (event: 'pause' | 'seek', episode: PodcastEpisode, posMs: number) => void;
+  onPlaybackEvent?: (event: 'play' | 'pause' | 'seek', episode: PodcastEpisode, posMs: number) => void;
   onListeningTick?: (topic: string, deltaMinutes: number) => void;
   onSpeedChanged?: (speed: number) => void;
 }
@@ -418,11 +418,16 @@ export function AudioEngineProvider({
       <audio
         ref={audioRef}
         preload="metadata"
-        onPlay={() => {
+        onPlay={(e) => {
           setIsPlaying(true);
           setIsBuffering(false);
           setErrorText(null);
           lastListenTickRef.current = Date.now();
+          const item = currentItemRef.current;
+          if (item?.kind === 'episode') {
+            const posMs = Math.max(1000, Math.round(e.currentTarget.currentTime * 1000));
+            onPlaybackEvent?.('play', item.episode, posMs);
+          }
         }}
         onPause={(e) => {
           setIsPlaying(false);

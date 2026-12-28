@@ -7,6 +7,7 @@ import { AppStateProvider, useAppState } from './services/appState';
 import { AudioEngineProvider, useAudioEngine } from './services/audioEngine';
 import { getChannelProfileKey } from './services/ratingService';
 import { formatDurationMs } from './services/rssAndProxy';
+import { isEpisodeFromSubscribedChannel } from './services/subscriptionMatch';
 import type { AppScreen, PodcastEpisode } from './types/models';
 
 const FullPlayerModal = lazy(() =>
@@ -37,7 +38,7 @@ const LiveRoomsHubView = lazy(() =>
   import('./views/LiveRoomsView').then((m) => ({ default: m.LiveRoomsHubView }))
 );
 const FiltersView = lazy(() =>
-  import('./views/PlaylistsFiltersViews').then((m) => ({ default: m.FiltersView }))
+  import('./views/FiltersView').then((m) => ({ default: m.FiltersView }))
 );
 const HistoryView = lazy(() =>
   import('./views/PlaylistsFiltersViews').then((m) => ({ default: m.HistoryView }))
@@ -74,7 +75,8 @@ function LydraShell({
   updateAvailable: boolean;
   onApplyUpdate: () => void;
 }) {
-  const { state, toast, handoffCandidate, dismissHandoff } = useAppState();
+  const { state, toast, handoffCandidate, dismissHandoff, mergeEpisodes, recordProgress, flushSync } =
+    useAppState();
   const { currentItem, playEpisode } = useAudioEngine();
   const [screen, setScreen] = useState<AppScreen>({ name: 'tab', tab: 'podcasts' });
   const [showFullPlayer, setShowFullPlayer] = useState(false);
@@ -83,8 +85,13 @@ function LydraShell({
   const inboxCount = useMemo(() => {
     const archived = new Set(state.archivedEpisodeIds);
     const completed = new Set(state.completedEpisodeIds);
-    return state.episodes.filter((ep) => !archived.has(ep.id) && !completed.has(ep.id)).length;
-  }, [state.archivedEpisodeIds, state.completedEpisodeIds, state.episodes]);
+    return state.episodes.filter(
+      (ep) =>
+        isEpisodeFromSubscribedChannel(state.subscribedChannels, ep) &&
+        !archived.has(ep.id) &&
+        !completed.has(ep.id)
+    ).length;
+  }, [state.archivedEpisodeIds, state.completedEpisodeIds, state.episodes, state.subscribedChannels]);
 
   const openEpisode = (episode: PodcastEpisode) => setScreen({ name: 'episode_detail', episode });
   const goBackToPodcasts = () => setScreen({ name: 'tab', tab: 'podcasts' });
@@ -151,8 +158,11 @@ function LydraShell({
                 type="button"
                 className="btn-primary"
                 onClick={() => {
+                  mergeEpisodes([handoffEpisode]);
+                  recordProgress(handoffEpisode.id, handoffCandidate.positionMs, handoffEpisode);
                   playEpisode(handoffEpisode, handoffCandidate.positionMs);
                   dismissHandoff();
+                  flushSync(handoffEpisode, handoffCandidate.positionMs);
                 }}
               >
                 Retomar
@@ -180,7 +190,11 @@ function LydraShell({
         ) : screen.name === 'inbox' ? (
           <InboxView onBack={goBackToPodcasts} onOpenEpisode={openEpisode} />
         ) : screen.name === 'filters' ? (
-          <FiltersView onOpenEpisode={openEpisode} />
+          <FiltersView
+            onOpenEpisode={openEpisode}
+            onOpenChannel={(channel) => setScreen({ name: 'channel_detail', channel })}
+            onNavigate={setScreen}
+          />
         ) : screen.name === 'smart_folders' ? (
           <SmartFoldersView
             onBack={goBackToPodcasts}
@@ -233,7 +247,11 @@ function LydraShell({
             onOpenChannel={(channel) => setScreen({ name: 'channel_detail', channel })}
           />
         ) : screen.tab === 'filters' ? (
-          <FiltersView onOpenEpisode={openEpisode} />
+          <FiltersView
+            onOpenEpisode={openEpisode}
+            onOpenChannel={(channel) => setScreen({ name: 'channel_detail', channel })}
+            onNavigate={setScreen}
+          />
         ) : screen.tab === 'foryou' ? (
           <ForYouTab
             onOpenEpisode={openEpisode}
@@ -310,8 +328,8 @@ function AudioBridge({
   );
 
   const handlePlaybackEvent = useCallback(
-    (_event: 'pause' | 'seek', episode: PodcastEpisode, posMs: number) => {
-      recordProgress(episode.id, posMs);
+    (_event: 'play' | 'pause' | 'seek', episode: PodcastEpisode, posMs: number) => {
+      recordProgress(episode.id, posMs, episode);
       flushSync(episode, posMs);
     },
     [flushSync, recordProgress]

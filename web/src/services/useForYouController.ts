@@ -26,6 +26,7 @@ const SPEED_STEPS = [0.8, 1, 1.25, 1.5, 1.75, 2];
 export function useForYouController() {
   const {
     state,
+    user,
     setForYouFilter,
     setPlaybackPrefs,
     toggleQueue,
@@ -38,11 +39,12 @@ export function useForYouController() {
   } = useAppState();
   const audio = useAudioEngine();
 
+  const uid = user?.uid ?? null;
   const lastTrackedEpRef = useRef<string | null>(null);
   const autoPreparedInitialRef = useRef(false);
 
-  const [profile, setProfile] = useState(() => loadBehaviorProfile());
-  const [catOrder, setCatOrder] = useState<string[]>(() => loadCategoryOrder());
+  const [profile, setProfile] = useState(() => loadBehaviorProfile(uid));
+  const [catOrder, setCatOrder] = useState<string[]>(() => loadCategoryOrder(uid));
   const [refreshSalt, setRefreshSalt] = useState(0);
   const [visibleCount, setVisibleCount] = useState(14);
   const [activeIndex, setActiveIndex] = useState(0);
@@ -56,19 +58,23 @@ export function useForYouController() {
   const [aiHooks, setAiHooks] = useState<Record<string, ForYouAiHook>>({});
   const [loadingHookId, setLoadingHookId] = useState<string | null>(null);
 
+  // Isolate behavioral profile and transient recommendations whenever authenticated user changes.
+  useEffect(() => {
+    setProfile(loadBehaviorProfile(uid));
+    setCatOrder(loadCategoryOrder(uid));
+    setExternalEpisodes([]);
+    setExternalError(null);
+    setAiHooks({});
+    setHookModalRec(null);
+    setActiveIndex(0);
+    autoPreparedInitialRef.current = false;
+    lastTrackedEpRef.current = null;
+  }, [uid]);
+
   const categories = useMemo(() => {
     const sheetCats = readCachedSheetCatalog()?.categories ?? [];
     return mergeOrderedCategories([...LYDRA_CATEGORIES, ...sheetCats], catOrder);
   }, [catOrder]);
-
-  const subscribedKeys = useMemo(() => {
-    const keys = new Set<string>();
-    state.subscribedChannels.forEach((c) => {
-      keys.add(c.id);
-      if (c.feedUrl) keys.add(c.feedUrl);
-    });
-    return keys;
-  }, [state.subscribedChannels]);
 
   const completedSet = useMemo(() => new Set(state.completedEpisodeIds), [state.completedEpisodeIds]);
   const likedSet = useMemo(() => new Set(state.likedEpisodeIds), [state.likedEpisodeIds]);
@@ -78,7 +84,7 @@ export function useForYouController() {
       buildForYouFeed({
         localEpisodes: state.episodes,
         externalEpisodes,
-        subscribedKeys,
+        subscribedChannels: state.subscribedChannels,
         completedIds: completedSet,
         likedIds: likedSet,
         profile,
@@ -101,7 +107,7 @@ export function useForYouController() {
       state.forYouCountry,
       state.forYouDuration,
       state.forYouLanguage,
-      subscribedKeys,
+      state.subscribedChannels,
     ]
   );
 
@@ -122,15 +128,16 @@ export function useForYouController() {
           limit: 14,
         });
         setExternalEpisodes(res);
-        if (res.length > 0) mergeEpisodes(res);
-        else setExternalError('Nenhum episódio encontrado fora do catálogo para estes filtros.');
+        if (res.length === 0) {
+          setExternalError('Nenhum episódio encontrado fora do catálogo para estes filtros.');
+        }
       } catch {
         setExternalError('Falha ao consultar diretórios externos.');
       } finally {
         setIsSearchingExternal(false);
       }
     },
-    [mergeEpisodes]
+    []
   );
 
   useEffect(() => {
@@ -161,10 +168,10 @@ export function useForYouController() {
       lastTrackedEpRef.current = ep.id;
       const saved = startOverrideMs ?? state.episodeProgress[ep.id] ?? 0;
       const total = ep.fullDurationMs || 1;
-      setProfile((prev) => learnOnProgress(prev, ep, rec.category, saved / total));
+      setProfile((prev) => learnOnProgress(prev, ep, rec.category, saved / total, uid));
       audio.playEpisode(ep, saved).catch(() => undefined);
     },
-    [audio, mergeEpisodes, state.episodeProgress]
+    [audio, mergeEpisodes, state.episodeProgress, uid]
   );
 
   useEffect(() => {
@@ -268,7 +275,6 @@ export function useForYouController() {
     items,
     safeIndex,
     activeRec,
-    subscribedKeys,
     likedSet,
     historyEpisodes,
     externalEpisodes,
@@ -286,7 +292,7 @@ export function useForYouController() {
     setRefreshSalt,
     setCatOrder: (ordered: string[]) => {
       setCatOrder(ordered);
-      saveCategoryOrder(ordered);
+      saveCategoryOrder(ordered, uid);
     },
     runExternalSearch,
     activateEpisodeForRec,
@@ -298,10 +304,10 @@ export function useForYouController() {
     likeActive: (rec: ForYouRecommendation) => {
       mergeEpisodes([rec.episode]);
       toggleLike(rec.episode.id);
-      setProfile((p) => learnOnLike(p, rec.episode, rec.category));
+      setProfile((p) => learnOnLike(p, rec.episode, rec.category, uid));
     },
     dislikeActive: (rec: ForYouRecommendation) => {
-      setProfile((p) => learnOnDislike(p, rec.episode, rec.category));
+      setProfile((p) => learnOnDislike(p, rec.episode, rec.category, uid));
       showToast(`Menos episódios de "${rec.episode.creatorName}".`);
       if (safeIndex + 1 < items.length) handleSlideChange(safeIndex + 1);
     },
@@ -318,10 +324,10 @@ export function useForYouController() {
         country: e.country,
       };
       toggleSubscribeChannel(ch);
-      setProfile((p) => learnOnSubscribe(p, ch));
+      setProfile((p) => learnOnSubscribe(p, ch, uid));
     },
     boostSimilar: (rec: ForYouRecommendation) => {
-      setProfile((p) => learnBoostSimilar(p, rec.episode, rec.category));
+      setProfile((p) => learnBoostSimilar(p, rec.episode, rec.category, uid));
       setRefreshSalt((s) => s + 1);
       setActiveIndex(0);
       showToast(`A priorizar mais episódios como "${rec.category}".`);

@@ -1,14 +1,12 @@
-import { useCallback, useEffect, useState } from 'react';
-import { CURATED_CHANNELS, SEED_EPISODES } from '../data/curatedData';
 import type {
+  ActiveEpisodeSnapshot,
   Bookmark,
-  ByokProviderEntry,
-  ByokProviderId,
   ChannelPlaybackProfile,
   CollectionFolder,
   CustomPlaylist,
   ForYouDurationFilter,
   ListeningStats,
+  MagicMixPlaylist,
   PlayerToolbarAction,
   PodcastChannel,
   PodcastEpisode,
@@ -20,16 +18,12 @@ import type {
   ThemePreference,
   UserBackupPayload,
 } from '../types/models';
-import {
-  clearAllByokKeys,
-  hydrateEncryptedByokVault,
-  isVaultEncrypted,
-  loadActiveProvider,
-  loadByokEntries,
-  saveActiveProvider,
-  saveByokEntries,
-} from './byokVault';
 import { SMART_FOLDER_TEMPLATES } from './smartFolderEngine';
+import {
+  stripFictitiousChannels,
+  stripFictitiousEpisodes,
+  stripFictitiousRadios,
+} from './subscriptionMatch';
 import {
   getCanonicalPodcastId,
   normalizeRemoteChannel,
@@ -37,7 +31,26 @@ import {
   toSubscribedChannelSummary,
 } from './syncService';
 
-export const LOCAL_STATE_KEY = 'lydra_web_state_v2';
+export function getLocalStateKey(uid?: string | null): string {
+  const clean = (uid || '').trim();
+  return `lydra_web_state_v3_${clean || 'guest'}`;
+}
+
+export function getDismissedHandoffKey(uid?: string | null): string {
+  const clean = (uid || '').trim();
+  return `lydra_dismissed_handoff_v1_${clean || 'guest'}`;
+}
+
+export function clearGuestLocalState(): void {
+  try {
+    window.localStorage.removeItem(getLocalStateKey(null));
+    window.localStorage.removeItem(getDismissedHandoffKey(null));
+    window.localStorage.removeItem('lydra_web_state_v2');
+    window.localStorage.removeItem('lydra_web_state_v1');
+  } catch {
+    // Ignore storage access errors.
+  }
+}
 
 export interface LocalPersistedState {
   themePreference: ThemePreference;
@@ -46,7 +59,9 @@ export interface LocalPersistedState {
   favoriteRadioIds: string[];
   episodes: PodcastEpisode[];
   episodeProgress: Record<string, number>;
+  episodePlayedAt: Record<string, number>;
   likedEpisodeIds: string[];
+  savedEpisodeIds: string[];
   archivedEpisodeIds: string[];
   historyEpisodeIds: string[];
   completedEpisodeIds: string[];
@@ -56,6 +71,7 @@ export interface LocalPersistedState {
   smartFolderCrossRefs: SmartFolderCrossRef[];
   collectionFolders: CollectionFolder[];
   playlists: CustomPlaylist[];
+  magicMixes: MagicMixPlaylist[];
   listeningStats: ListeningStats;
   storageAutoRules: StorageAutoRules;
   toolbarActions: PlayerToolbarAction[];
@@ -71,6 +87,11 @@ export interface LocalPersistedState {
   skipOutroMs: number;
   autoPlayNext: boolean;
   defaultExportOptions: StudyExportOptions;
+  dailyBriefingDismissedDay?: string;
+  activeEpisodeId: string | null;
+  activePlaybackPositionMs: number | null;
+  activeEpisodeSnapshot: ActiveEpisodeSnapshot | null;
+  localPlaybackUpdatedAt: number;
   lastUpdated: number;
   activePlaybackUpdatedAt: number;
 }
@@ -123,15 +144,17 @@ export function normalizeToolbarOrder(saved?: PlayerToolbarAction[]): PlayerTool
   return [...kept, ...missing];
 }
 
-export function loadInitialState(): LocalPersistedState {
-  const base: LocalPersistedState = {
+export function createEmptyLocalState(): LocalPersistedState {
+  return {
     themePreference: 'system',
-    subscribedChannels: CURATED_CHANNELS.slice(0, 3),
+    subscribedChannels: [],
     customRadios: [],
-    favoriteRadioIds: ['rna_canal_a', 'antena_1_pt'],
-    episodes: SEED_EPISODES,
+    favoriteRadioIds: [],
+    episodes: [],
     episodeProgress: {},
+    episodePlayedAt: {},
     likedEpisodeIds: [],
+    savedEpisodeIds: [],
     archivedEpisodeIds: [],
     historyEpisodeIds: [],
     completedEpisodeIds: [],
@@ -141,6 +164,7 @@ export function loadInitialState(): LocalPersistedState {
     smartFolderCrossRefs: [],
     collectionFolders: [],
     playlists: [],
+    magicMixes: [],
     listeningStats: DEFAULT_STATS,
     storageAutoRules: { autoDeleteCompleted: false, maxCacheMb: 500 },
     toolbarActions: DEFAULT_TOOLBAR_ACTIONS,
@@ -156,13 +180,19 @@ export function loadInitialState(): LocalPersistedState {
     skipOutroMs: 0,
     autoPlayNext: true,
     defaultExportOptions: DEFAULT_EXPORT_OPTS,
+    activeEpisodeId: null,
+    activePlaybackPositionMs: null,
+    activeEpisodeSnapshot: null,
+    localPlaybackUpdatedAt: 0,
     lastUpdated: 0,
     activePlaybackUpdatedAt: 0,
   };
+}
+
+export function loadInitialState(uid?: string | null): LocalPersistedState {
+  const base = createEmptyLocalState();
   try {
-    const raw =
-      window.localStorage.getItem(LOCAL_STATE_KEY) ||
-      window.localStorage.getItem('lydra_web_state_v1');
+    const raw = window.localStorage.getItem(getLocalStateKey(uid));
     if (!raw) return base;
     const saved = JSON.parse(raw) as Partial<LocalPersistedState>;
     return {
@@ -176,13 +206,16 @@ export function loadInitialState(): LocalPersistedState {
         Array.isArray(saved.smartFolders) && saved.smartFolders.length > 0
           ? saved.smartFolders
           : DEFAULT_SMART_FOLDERS,
-      episodes:
-        Array.isArray(saved.episodes) && saved.episodes.length > 0
-          ? saved.episodes
-          : base.episodes,
+      episodes: Array.isArray(saved.episodes) ? stripFictitiousEpisodes(saved.episodes) : [],
       subscribedChannels: Array.isArray(saved.subscribedChannels)
-        ? saved.subscribedChannels
-        : base.subscribedChannels,
+        ? stripFictitiousChannels(saved.subscribedChannels)
+        : [],
+      customRadios: Array.isArray(saved.customRadios)
+        ? stripFictitiousRadios(saved.customRadios)
+        : [],
+      savedEpisodeIds: Array.isArray(saved.savedEpisodeIds) ? saved.savedEpisodeIds : [],
+      episodePlayedAt: saved.episodePlayedAt ?? {},
+      magicMixes: Array.isArray(saved.magicMixes) ? saved.magicMixes : [],
     };
   } catch {
     return base;
@@ -194,29 +227,50 @@ export function buildBackupPayload(
   activeEpisode?: PodcastEpisode | string | null,
   activePosMs?: number | null
 ): UserBackupPayload {
-  const activeEpisodeId =
-    typeof activeEpisode === 'string'
+  const explicitClear = activeEpisode === null;
+  const activeEpisodeId = explicitClear
+    ? null
+    : typeof activeEpisode === 'string'
       ? activeEpisode
-      : activeEpisode?.id ?? null;
-  const activeEpisodeSnapshot =
-    activeEpisode && typeof activeEpisode !== 'string'
+      : activeEpisode?.id ?? s.activeEpisodeId ?? null;
+
+  const resolvedSnapshot = explicitClear
+    ? null
+    : activeEpisode && typeof activeEpisode !== 'string'
       ? toActiveEpisodeSnapshot(activeEpisode)
       : activeEpisodeId
         ? (() => {
             const found = s.episodes.find((e) => e.id === activeEpisodeId);
-            return found ? toActiveEpisodeSnapshot(found) : null;
+            if (found) return toActiveEpisodeSnapshot(found);
+            return s.activeEpisodeSnapshot?.id === activeEpisodeId ? s.activeEpisodeSnapshot : null;
           })()
         : null;
+
+  const resolvedPosMs = explicitClear
+    ? null
+    : activePosMs !== undefined
+      ? activePosMs !== null
+        ? Math.max(0, Math.trunc(activePosMs))
+        : null
+      : s.activePlaybackPositionMs !== null
+        ? Math.max(0, Math.trunc(s.activePlaybackPositionMs))
+        : null;
+
   const now = Date.now();
   const effectiveLastUpdated = Math.max(now, s.lastUpdated || 0);
-  const channels = s.subscribedChannels.map(toSubscribedChannelSummary);
+  const channels = stripFictitiousChannels(s.subscribedChannels).map(toSubscribedChannelSummary);
+  const playbackUpdatedAt = activeEpisodeId
+    ? Math.max(s.localPlaybackUpdatedAt || 0, s.activePlaybackUpdatedAt || 0) || now
+    : explicitClear
+      ? now
+      : s.activePlaybackUpdatedAt || null;
 
   return {
-    subscribedPodcastIds: s.subscribedChannels.map((c) => getCanonicalPodcastId(c)),
+    subscribedPodcastIds: channels.map((c) => getCanonicalPodcastId({ feedUrl: c.feedUrl, title: c.title })),
     subscribedChannels: channels,
     episodeProgress: s.episodeProgress,
     likedEpisodeIds: s.likedEpisodeIds,
-    savedEpisodeIds: [],
+    savedEpisodeIds: s.savedEpisodeIds,
     historyEpisodeIds: s.historyEpisodeIds,
     completedEpisodeIds: s.completedEpisodeIds,
     queue: s.queue,
@@ -231,9 +285,9 @@ export function buildBackupPayload(
     streakDays: s.listeningStats.streakDays,
     lastStreakDateMs: s.listeningStats.lastStreakDateMs,
     activeEpisodeId,
-    lastPlaybackPositionMs: activePosMs ?? null,
-    activePlaybackUpdatedAt: activeEpisodeId ? now : s.activePlaybackUpdatedAt || null,
-    activeEpisodeSnapshot,
+    lastPlaybackPositionMs: resolvedPosMs,
+    activePlaybackUpdatedAt: playbackUpdatedAt,
+    activeEpisodeSnapshot: resolvedSnapshot,
     themePreference: s.themePreference,
     playbackSpeed: s.playbackSpeed,
     skipIntroMs: s.skipIntroMs,
@@ -264,24 +318,34 @@ export function mergeRemoteBackup(
   const remoteStats = remote.listeningStats;
 
   const normalizedRemoteChannels = Array.isArray(remote.subscribedChannels)
-    ? remote.subscribedChannels
-        .map((ch, idx) => normalizeRemoteChannel(ch, idx))
-        .filter((ch): ch is PodcastChannel => ch !== null)
+    ? stripFictitiousChannels(
+        remote.subscribedChannels
+          .map((ch, idx) => normalizeRemoteChannel(ch, idx))
+          .filter((ch): ch is PodcastChannel => ch !== null)
+      )
     : [];
 
   const mergedProgress = remoteIsNewer
     ? { ...prev.episodeProgress, ...(remote.episodeProgress ?? {}) }
     : { ...(remote.episodeProgress ?? {}), ...prev.episodeProgress };
 
+  const remotePlaybackAt = Math.trunc(Number(remote.activePlaybackUpdatedAt) || remoteUpdatedAt);
+  const remoteWinsPlayback = remotePlaybackAt > (prev.localPlaybackUpdatedAt || 0);
+
   return {
     ...prev,
     subscribedChannels:
-      normalizedRemoteChannels.length > 0 && (remoteIsNewer || prev.subscribedChannels.length === 0)
+      remoteIsNewer && Array.isArray(remote.subscribedChannels)
         ? normalizedRemoteChannels
-        : prev.subscribedChannels,
+        : prev.subscribedChannels.length === 0 && normalizedRemoteChannels.length > 0
+          ? normalizedRemoteChannels
+          : prev.subscribedChannels,
     episodeProgress: mergedProgress,
     likedEpisodeIds: Array.from(
       new Set([...(remote.likedEpisodeIds ?? []), ...prev.likedEpisodeIds])
+    ),
+    savedEpisodeIds: Array.from(
+      new Set([...(remote.savedEpisodeIds ?? []), ...prev.savedEpisodeIds])
     ),
     historyEpisodeIds: Array.from(
       new Set(
@@ -336,11 +400,15 @@ export function mergeRemoteBackup(
     skipIntroMs: remoteIsNewer ? (remote.skipIntroMs ?? prev.skipIntroMs) : prev.skipIntroMs,
     skipOutroMs: remoteIsNewer ? (remote.skipOutroMs ?? prev.skipOutroMs) : prev.skipOutroMs,
     autoPlayNext: remoteIsNewer ? (remote.autoPlayNext ?? prev.autoPlayNext) : prev.autoPlayNext,
+    activeEpisodeId: remoteWinsPlayback ? (remote.activeEpisodeId ?? null) : prev.activeEpisodeId,
+    activePlaybackPositionMs: remoteWinsPlayback
+      ? (remote.lastPlaybackPositionMs ?? null)
+      : prev.activePlaybackPositionMs,
+    activeEpisodeSnapshot: remoteWinsPlayback
+      ? (remote.activeEpisodeSnapshot ?? null)
+      : prev.activeEpisodeSnapshot,
     lastUpdated: Math.max(localUpdatedAt, remoteUpdatedAt),
-    activePlaybackUpdatedAt: Math.max(
-      prev.activePlaybackUpdatedAt || 0,
-      Math.trunc(Number(remote.activePlaybackUpdatedAt) || 0)
-    ),
+    activePlaybackUpdatedAt: Math.max(prev.activePlaybackUpdatedAt || 0, remotePlaybackAt),
   };
 }
 
@@ -376,69 +444,3 @@ export function recordListeningMinutes(
   };
 }
 
-export function useByokVaultState(showToast: (msg: string) => void) {
-  const [byokEntries, setByokEntries] = useState<Record<ByokProviderId, ByokProviderEntry>>(() =>
-    loadByokEntries()
-  );
-  const [activeByokProvider, setActiveProviderState] = useState<ByokProviderId>(() =>
-    loadActiveProvider()
-  );
-  const [vaultEncrypted, setVaultEncrypted] = useState<boolean>(() => isVaultEncrypted());
-
-  useEffect(() => {
-    hydrateEncryptedByokVault().then((hydrated) => {
-      setByokEntries(hydrated);
-      setVaultEncrypted(isVaultEncrypted());
-    });
-  }, []);
-
-  const updateByokEntry = useCallback((entry: ByokProviderEntry) => {
-    setByokEntries((prev) => {
-      const next = { ...prev, [entry.provider]: entry };
-      saveByokEntries(next);
-      return next;
-    });
-  }, []);
-
-  const removeByokKey = useCallback(
-    (provider: ByokProviderId) => {
-      setByokEntries((prev) => {
-        const next = {
-          ...prev,
-          [provider]: {
-            ...prev[provider],
-            apiKey: '',
-            status: 'unconfigured' as const,
-            lastCheckedMs: undefined,
-            lastError: undefined,
-          },
-        };
-        saveByokEntries(next);
-        return next;
-      });
-      showToast('Chave removida deste navegador.');
-    },
-    [showToast]
-  );
-
-  const clearAllKeys = useCallback(() => {
-    clearAllByokKeys();
-    setByokEntries(loadByokEntries());
-    showToast('Todas as chaves locais foram removidas.');
-  }, [showToast]);
-
-  const setActiveByokProvider = useCallback((provider: ByokProviderId) => {
-    setActiveProviderState(provider);
-    saveActiveProvider(provider);
-  }, []);
-
-  return {
-    byokEntries,
-    activeByokProvider,
-    vaultEncrypted,
-    updateByokEntry,
-    removeByokKey,
-    clearAllKeys,
-    setActiveByokProvider,
-  };
-}

@@ -123,6 +123,16 @@ export async function testByokConnection(entry: ByokProviderEntry): Promise<stri
   return reply.slice(0, 40);
 }
 
+export async function runByokPrompt(
+  systemPrompt: string,
+  userPrompt: string,
+  override?: ByokProviderEntry,
+  signal?: AbortSignal
+): Promise<string> {
+  const entry = requireEntry(override);
+  return generateText(entry, systemPrompt, userPrompt, signal);
+}
+
 export async function generateEpisodeSummary(
   episode: PodcastEpisode,
   contextText: string,

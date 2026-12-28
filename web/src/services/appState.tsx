@@ -7,103 +7,42 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import type { User } from 'firebase/auth';
 import { CURATED_CHANNELS, CURATED_RADIOS } from '../data/curatedData';
 import type {
   Bookmark,
-  ByokProviderEntry,
-  ByokProviderId,
   ChannelPlaybackProfile,
   ForYouDurationFilter,
-  PlaybackHandoffCandidate,
   PodcastChannel,
   PodcastEpisode,
   RadioStation,
   StudyExportOptions,
-  SyncStateKind,
   ThemePreference,
 } from '../types/models';
 import {
+  clearGuestLocalState,
   loadInitialState,
-  useByokVaultState,
   type LocalPersistedState,
 } from './appStateHelpers';
-import type { OfflineAudioMeta } from './offlineStore';
+import type { AppStateContextValue } from './appStateTypes';
+import { signOutAccount } from './authService';
+import { useByokVaultState } from './useByokVaultState';
+import { clearGuestForYouStorage } from './forYouProfileStore';
 import { fetchAndParseRss, isSafeHttpUrl } from './rssAndProxy';
+import {
+  isChannelSubscribed,
+  normalizeFeedUrlKey,
+  stripFictitiousChannels,
+  stripFictitiousEpisodes,
+  stripFictitiousRadios,
+} from './subscriptionMatch';
+import { toActiveEpisodeSnapshot } from './syncService';
 import { useOfflineAndSync } from './useOfflineAndSync';
 import { useOrganizationActions } from './useOrganizationState';
-
-type OrgActions = ReturnType<typeof useOrganizationActions>;
-
-interface AppStateContextValue extends OrgActions {
-  state: LocalPersistedState;
-  allRadios: RadioStation[];
-  allChannels: PodcastChannel[];
-  downloadedMap: Record<string, OfflineAudioMeta>;
-  downloadingIds: Record<string, boolean>;
-  user: User | null;
-  authError: string | null;
-  clearAuthError: () => void;
-  syncState: SyncStateKind;
-  syncStatus: string;
-  lastSyncedAtMs: number | null;
-  toast: string | null;
-  handoffCandidate: PlaybackHandoffCandidate | null;
-  dismissHandoff: () => void;
-  byokEntries: Record<ByokProviderId, ByokProviderEntry>;
-  activeByokProvider: ByokProviderId;
-  vaultEncrypted: boolean;
-  showToast: (msg: string) => void;
-  setThemePreference: (pref: ThemePreference) => void;
-  setPodcastGridMode: (mode: 'grid3' | 'grid2' | 'list') => void;
-  setForYouFilter: (
-    country: string,
-    category: string,
-    language?: string,
-    duration?: ForYouDurationFilter
-  ) => void;
-  setCategoryOverride: (channelId: string, category: string) => void;
-  setChannelPlaybackProfile: (channelKey: string, profile: ChannelPlaybackProfile) => void;
-  resetChannelPlaybackProfile: (channelKey: string) => void;
-  getChannelPlaybackProfile: (channelKey: string) => ChannelPlaybackProfile | undefined;
-  toggleQueue: (episodeId: string) => void;
-  toggleLike: (episodeId: string) => void;
-  toggleFavoriteRadio: (radioId: string) => void;
-  addCustomRadio: (station: Omit<RadioStation, 'id' | 'isCustom'>) => void;
-  removeCustomRadio: (radioId: string) => void;
-  toggleSubscribeChannel: (channel: PodcastChannel) => void;
-  importRssFeed: (feedUrl: string, country?: string, category?: string) => Promise<void>;
-  mergeEpisodes: (episodes: PodcastEpisode[]) => void;
-  addBookmark: (episode: PodcastEpisode, timestampMs: number, note: string) => void;
-  removeBookmark: (bookmarkId: string) => void;
-  downloadEpisode: (episode: PodcastEpisode) => Promise<void>;
-  removeDownload: (episodeId: string) => Promise<void>;
-  recordProgress: (episodeId: string, positionMs: number) => void;
-  markCompleted: (episodeId: string) => void;
-  setPlaybackPrefs: (prefs: {
-    playbackSpeed?: number;
-    skipIntroMs?: number;
-    skipOutroMs?: number;
-    autoPlayNext?: boolean;
-  }) => void;
-  setDefaultExportOptions: (opts: StudyExportOptions) => void;
-  updateByokEntry: (entry: ByokProviderEntry) => void;
-  removeByokKey: (provider: ByokProviderId) => void;
-  clearAllKeys: () => void;
-  setActiveByokProvider: (provider: ByokProviderId) => void;
-  flushSync: (
-    activeEp?: PodcastEpisode | string | null,
-    activePosMs?: number | null
-  ) => Promise<void>;
-  syncNow: (activeEp?: PodcastEpisode | string | null, activePosMs?: number | null) => Promise<void>;
-  refreshLibrary: () => Promise<void>;
-  getEffectiveCategory: (channelId: string, fallback: string) => string;
-}
 
 const AppStateContext = createContext<AppStateContextValue | null>(null);
 
 export function AppStateProvider({ children }: { children: ReactNode }) {
-  const [state, setState] = useState<LocalPersistedState>(() => loadInitialState());
+  const [state, setState] = useState<LocalPersistedState>(() => loadInitialState(null));
   const stateRef = useRef<LocalPersistedState>(state);
   stateRef.current = state;
   const [toast, setToast] = useState<string | null>(null);
@@ -121,17 +60,22 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
 
   const allRadios = useMemo(() => {
     const map = new Map<string, RadioStation>();
-    [...CURATED_RADIOS, ...cloud.firestoreRadios, ...state.customRadios].forEach((r) =>
-      map.set(r.id, r)
+    stripFictitiousRadios([...CURATED_RADIOS, ...cloud.firestoreRadios, ...state.customRadios]).forEach(
+      (r) => map.set(r.id, r)
     );
     return Array.from(map.values());
   }, [cloud.firestoreRadios, state.customRadios]);
 
   const allChannels = useMemo(() => {
     const map = new Map<string, PodcastChannel>();
-    [...CURATED_CHANNELS, ...cloud.firestoreChannels, ...state.subscribedChannels].forEach((c) =>
-      map.set(c.id, c)
-    );
+    stripFictitiousChannels([
+      ...CURATED_CHANNELS,
+      ...cloud.firestoreChannels,
+      ...state.subscribedChannels,
+    ]).forEach((c) => {
+      const key = normalizeFeedUrlKey(c.feedUrl) || c.id;
+      map.set(key, c);
+    });
     return Array.from(map.values());
   }, [cloud.firestoreChannels, state.subscribedChannels]);
 
@@ -257,7 +201,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       const created: RadioStation = {
         ...station,
         id: `custom_${Date.now().toString(36)}`,
-        imageUrl: isSafeHttpUrl(station.imageUrl) ? station.imageUrl : '/icon.svg',
+        imageUrl: isSafeHttpUrl(station.imageUrl) ? station.imageUrl : '/lydracast-icon.jpg',
         isCustom: true,
       };
       setState((prev) => ({
@@ -285,17 +229,18 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
   const toggleSubscribeChannel = useCallback(
     (channel: PodcastChannel) => {
       const prev = stateRef.current;
-      const exists = prev.subscribedChannels.some(
-        (c) => c.id === channel.id || (channel.feedUrl && c.feedUrl === channel.feedUrl)
-      );
+      const exists = isChannelSubscribed(prev.subscribedChannels, channel);
+      const targetFeed = normalizeFeedUrlKey(channel.feedUrl);
       showToast(exists ? 'Subscrição removida.' : `Subscrito: ${channel.title}`);
       const next: LocalPersistedState = {
         ...prev,
         subscribedChannels: exists
-          ? prev.subscribedChannels.filter(
-              (c) => c.id !== channel.id && (!channel.feedUrl || c.feedUrl !== channel.feedUrl)
-            )
-          : [channel, ...prev.subscribedChannels],
+          ? prev.subscribedChannels.filter((c) => {
+              const subFeed = normalizeFeedUrlKey(c.feedUrl);
+              if (targetFeed && subFeed) return subFeed !== targetFeed;
+              return c.id !== channel.id;
+            })
+          : [...stripFictitiousChannels([channel]), ...prev.subscribedChannels],
         lastUpdated: Date.now(),
       };
       stateRef.current = next;
@@ -306,9 +251,11 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
   );
 
   const mergeEpisodes = useCallback((incoming: PodcastEpisode[]) => {
+    const clean = stripFictitiousEpisodes(incoming);
+    if (clean.length === 0) return;
     setState((prev) => {
       const seen = new Set(prev.episodes.map((e) => e.id));
-      const added = incoming.filter((e) => !seen.has(e.id));
+      const added = clean.filter((e) => !seen.has(e.id));
       return added.length > 0 ? { ...prev, episodes: [...added, ...prev.episodes] } : prev;
     });
   }, []);
@@ -318,15 +265,13 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       const parsed = await fetchAndParseRss(feedUrl, { country, category });
       const prev = stateRef.current;
       const existingEpIds = new Set(prev.episodes.map((e) => e.id));
-      const newEps = parsed.episodes.filter((e) => !existingEpIds.has(e.id));
-      const hasChannel = prev.subscribedChannels.some(
-        (c) => c.id === parsed.channel.id || c.feedUrl === parsed.channel.feedUrl
-      );
+      const newEps = stripFictitiousEpisodes(parsed.episodes).filter((e) => !existingEpIds.has(e.id));
+      const hasChannel = isChannelSubscribed(prev.subscribedChannels, parsed.channel);
       const next: LocalPersistedState = {
         ...prev,
         subscribedChannels: hasChannel
           ? prev.subscribedChannels
-          : [parsed.channel, ...prev.subscribedChannels],
+          : [...stripFictitiousChannels([parsed.channel]), ...prev.subscribedChannels],
         episodes: [...newEps, ...prev.episodes],
         lastUpdated: Date.now(),
       };
@@ -349,42 +294,73 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
         note: note.trim() || 'Marcador guardado',
         createdAtMs: Date.now(),
       };
-      setState((prev) => ({ ...prev, bookmarks: [bm, ...prev.bookmarks] }));
+      setState((prev) => ({
+        ...prev,
+        bookmarks: [bm, ...prev.bookmarks],
+        lastUpdated: Date.now(),
+      }));
       showToast('Marcador guardado.');
     },
     [showToast]
   );
 
   const removeBookmark = useCallback((bookmarkId: string) => {
-    setState((prev) => ({ ...prev, bookmarks: prev.bookmarks.filter((b) => b.id !== bookmarkId) }));
-  }, []);
-
-  const recordProgress = useCallback((episodeId: string, positionMs: number) => {
-    const now = Date.now();
     setState((prev) => ({
       ...prev,
-      episodeProgress: { ...prev.episodeProgress, [episodeId]: Math.max(0, Math.trunc(positionMs)) },
-      historyEpisodeIds: [episodeId, ...prev.historyEpisodeIds.filter((id) => id !== episodeId)].slice(
-        0,
-        60
-      ),
-      lastUpdated: now,
-      activePlaybackUpdatedAt: now,
+      bookmarks: prev.bookmarks.filter((b) => b.id !== bookmarkId),
+      lastUpdated: Date.now(),
     }));
   }, []);
+
+  const recordProgress = useCallback(
+    (episodeId: string, positionMs: number, episode?: PodcastEpisode) => {
+      const now = Date.now();
+      const pos = Math.max(0, Math.trunc(positionMs));
+      setState((prev) => {
+        const resolvedEp = episode ?? prev.episodes.find((e) => e.id === episodeId);
+        const snap = resolvedEp
+          ? toActiveEpisodeSnapshot(resolvedEp)
+          : prev.activeEpisodeSnapshot?.id === episodeId
+            ? prev.activeEpisodeSnapshot
+            : null;
+        return {
+          ...prev,
+          episodeProgress: { ...prev.episodeProgress, [episodeId]: pos },
+          episodePlayedAt: { ...prev.episodePlayedAt, [episodeId]: now },
+          historyEpisodeIds: [
+            episodeId,
+            ...prev.historyEpisodeIds.filter((id) => id !== episodeId),
+          ].slice(0, 60),
+          activeEpisodeId: episodeId,
+          activePlaybackPositionMs: pos,
+          activeEpisodeSnapshot: snap,
+          localPlaybackUpdatedAt: now,
+          lastUpdated: now,
+          activePlaybackUpdatedAt: now,
+        };
+      });
+    },
+    []
+  );
 
   const markCompleted = useCallback(
     (episodeId: string) => {
       const prev = stateRef.current;
+      const now = Date.now();
+      const clearingActive = prev.activeEpisodeId === episodeId;
       const next: LocalPersistedState = {
         ...prev,
         completedEpisodeIds: Array.from(new Set([episodeId, ...prev.completedEpisodeIds])),
         queue: prev.queue.filter((id) => id !== episodeId),
-        lastUpdated: Date.now(),
+        activeEpisodeId: clearingActive ? null : prev.activeEpisodeId,
+        activePlaybackPositionMs: clearingActive ? null : prev.activePlaybackPositionMs,
+        activeEpisodeSnapshot: clearingActive ? null : prev.activeEpisodeSnapshot,
+        localPlaybackUpdatedAt: clearingActive ? now : prev.localPlaybackUpdatedAt,
+        lastUpdated: now,
       };
       stateRef.current = next;
       setState(next);
-      cloud.flushSync(null, null, next);
+      cloud.flushSync(clearingActive ? null : undefined, clearingActive ? null : undefined, next);
     },
     [cloud]
   );
@@ -402,6 +378,25 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
   const setDefaultExportOptions = useCallback((defaultExportOptions: StudyExportOptions) => {
     setState((prev) => ({ ...prev, defaultExportOptions }));
   }, []);
+
+  const clearAllDownloads = useCallback(async () => {
+    const ids = Object.keys(cloud.downloadedMap);
+    for (const id of ids) {
+      await cloud.removeDownload(id);
+    }
+    showToast('Todos os downloads removidos.');
+  }, [cloud]);
+
+  const signOutUser = useCallback(
+    async (beforeSignOut?: () => void) => {
+      beforeSignOut?.();
+      clearGuestLocalState();
+      clearGuestForYouStorage();
+      await signOutAccount();
+      showToast('Sessão terminada. Dados isolados.');
+    },
+    [showToast]
+  );
 
   const getEffectiveCategory = useCallback(
     (channelId: string, fallback: string) => state.categoryOverrides[channelId] || fallback,
@@ -447,6 +442,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
         removeBookmark,
         downloadEpisode: cloud.downloadEpisode,
         removeDownload: cloud.removeDownload,
+        clearAllDownloads,
         recordProgress,
         markCompleted,
         setPlaybackPrefs,
@@ -454,6 +450,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
         flushSync: cloud.flushSync,
         syncNow: cloud.syncNow,
         refreshLibrary: cloud.refreshLibrary,
+        signOutUser,
         getEffectiveCategory,
       }}
     >

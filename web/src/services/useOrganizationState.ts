@@ -2,6 +2,7 @@ import { useCallback, type Dispatch, type SetStateAction } from 'react';
 import type {
   CollectionFolder,
   CustomPlaylist,
+  MagicMixPlaylist,
   PlayerToolbarAction,
   SmartFolder,
   SmartFolderRuleSpec,
@@ -19,6 +20,7 @@ export function useOrganizationActions(
         ...prev,
         queue: [episodeId, ...prev.queue.filter((id) => id !== episodeId)],
         archivedEpisodeIds: prev.archivedEpisodeIds.filter((id) => id !== episodeId),
+        lastUpdated: Date.now(),
       }));
       showToast('Movido para tocar a seguir.');
     },
@@ -31,6 +33,7 @@ export function useOrganizationActions(
         ...prev,
         queue: [...prev.queue.filter((id) => id !== episodeId), episodeId],
         archivedEpisodeIds: prev.archivedEpisodeIds.filter((id) => id !== episodeId),
+        lastUpdated: Date.now(),
       }));
       showToast('Adicionado ao fim da fila.');
     },
@@ -73,9 +76,35 @@ export function useOrganizationActions(
   );
 
   const clearQueue = useCallback(() => {
-    setState((prev) => ({ ...prev, queue: [] }));
+    setState((prev) => ({ ...prev, queue: [], lastUpdated: Date.now() }));
     showToast('Fila limpa.');
   }, [setState, showToast]);
+
+  const applySmartQueue = useCallback(
+    (episodeIds: string[], replaceExisting: boolean) => {
+      const clean = Array.from(new Set(episodeIds)).filter(Boolean);
+      if (clean.length === 0) return 0;
+      setState((prev) => {
+        const nextQueue = replaceExisting
+          ? clean
+          : [...clean, ...prev.queue.filter((id) => !clean.includes(id))];
+        const cleanSet = new Set(clean);
+        return {
+          ...prev,
+          queue: nextQueue,
+          archivedEpisodeIds: prev.archivedEpisodeIds.filter((id) => !cleanSet.has(id)),
+          lastUpdated: Date.now(),
+        };
+      });
+      showToast(
+        replaceExisting
+          ? `Fila substituída com ${clean.length} episódio(s).`
+          : `${clean.length} episódio(s) inseridos a seguir na fila.`
+      );
+      return clean.length;
+    },
+    [setState, showToast]
+  );
 
   const archiveEpisode = useCallback(
     (episodeId: string) => {
@@ -109,7 +138,7 @@ export function useOrganizationActions(
         createdAt: Date.now(),
         ruleJson: JSON.stringify(rule),
       };
-      setState((prev) => ({ ...prev, smartFolders: [folder, ...prev.smartFolders] }));
+      setState((prev) => ({ ...prev, smartFolders: [folder, ...prev.smartFolders], lastUpdated: Date.now() }));
       showToast(`Pasta "${folder.title}" criada.`);
     },
     [setState, showToast]
@@ -121,6 +150,7 @@ export function useOrganizationActions(
         ...prev,
         smartFolders: prev.smartFolders.filter((f) => f.id !== folderId),
         smartFolderCrossRefs: prev.smartFolderCrossRefs.filter((r) => r.folderId !== folderId),
+        lastUpdated: Date.now(),
       }));
       showToast('Pasta inteligente removida.');
     },
@@ -140,6 +170,7 @@ export function useOrganizationActions(
                 (r) => !(r.folderId === folderId && r.podcastFeedUrl === feedUrl)
               )
             : [...prev.smartFolderCrossRefs, { folderId, podcastFeedUrl: feedUrl }],
+          lastUpdated: Date.now(),
         };
       });
     },
@@ -155,7 +186,11 @@ export function useOrganizationActions(
         name: clean,
         feedUrls: [],
       };
-      setState((prev) => ({ ...prev, collectionFolders: [folder, ...prev.collectionFolders] }));
+      setState((prev) => ({
+        ...prev,
+        collectionFolders: [folder, ...prev.collectionFolders],
+        lastUpdated: Date.now(),
+      }));
       showToast(`Coleção "${clean}" criada.`);
     },
     [setState, showToast]
@@ -173,6 +208,7 @@ export function useOrganizationActions(
             feedUrls: has ? cf.feedUrls.filter((u) => u !== feedUrl) : [...cf.feedUrls, feedUrl],
           };
         }),
+        lastUpdated: Date.now(),
       }));
     },
     [setState]
@@ -183,6 +219,7 @@ export function useOrganizationActions(
       setState((prev) => ({
         ...prev,
         collectionFolders: prev.collectionFolders.filter((cf) => cf.id !== folderId),
+        lastUpdated: Date.now(),
       }));
       showToast('Coleção removida.');
     },
@@ -293,12 +330,73 @@ export function useOrganizationActions(
     [setState]
   );
 
+  const toggleSavedEpisode = useCallback(
+    (episodeId: string) => {
+      setState((prev) => {
+        const exists = prev.savedEpisodeIds.includes(episodeId);
+        showToast(exists ? 'Removido dos salvos.' : 'Episódio guardado nos salvos.');
+        return {
+          ...prev,
+          savedEpisodeIds: exists
+            ? prev.savedEpisodeIds.filter((id) => id !== episodeId)
+            : [episodeId, ...prev.savedEpisodeIds],
+          lastUpdated: Date.now(),
+        };
+      });
+    },
+    [setState, showToast]
+  );
+
+  const saveMagicMix = useCallback(
+    (title: string, subtitle: string, episodeIds: string[]) => {
+      const mix: MagicMixPlaylist = {
+        id: `mix_${Date.now().toString(36)}`,
+        title: title.trim() || 'Magic Mix',
+        subtitle: subtitle.trim(),
+        episodeIds: Array.from(new Set(episodeIds)),
+        createdAt: Date.now(),
+      };
+      setState((prev) => ({ ...prev, magicMixes: [mix, ...prev.magicMixes].slice(0, 12) }));
+      showToast(`Magic Mix "${mix.title}" criado.`);
+      return mix;
+    },
+    [setState, showToast]
+  );
+
+  const deleteMagicMix = useCallback(
+    (mixId: string) => {
+      setState((prev) => ({ ...prev, magicMixes: prev.magicMixes.filter((m) => m.id !== mixId) }));
+      showToast('Magic Mix removido.');
+    },
+    [setState, showToast]
+  );
+
+  const removeEpisodeFromMagicMix = useCallback(
+    (mixId: string, episodeId: string) => {
+      setState((prev) => ({
+        ...prev,
+        magicMixes: prev.magicMixes.map((m) =>
+          m.id === mixId ? { ...m, episodeIds: m.episodeIds.filter((id) => id !== episodeId) } : m
+        ),
+      }));
+    },
+    [setState]
+  );
+
+  const dismissDailyBriefingToday = useCallback(
+    (dayKey: string) => {
+      setState((prev) => ({ ...prev, dailyBriefingDismissedDay: dayKey }));
+    },
+    [setState]
+  );
+
   return {
     queuePlayNext,
     queuePlayLast,
     moveQueueItem,
     moveQueueItemTo,
     clearQueue,
+    applySmartQueue,
     archiveEpisode,
     unarchiveEpisode,
     createSmartFolder,
@@ -315,5 +413,10 @@ export function useOrganizationActions(
     addListeningTime,
     setStorageAutoRules,
     setToolbarActions,
+    toggleSavedEpisode,
+    saveMagicMix,
+    deleteMagicMix,
+    removeEpisodeFromMagicMix,
+    dismissDailyBriefingToday,
   };
 }

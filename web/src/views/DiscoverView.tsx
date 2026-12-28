@@ -19,6 +19,7 @@ import {
 } from '../services/lydraSheetService';
 import { cacheRecoveredArtwork } from '../services/artworkRecoveryService';
 import { fetchAndParseRss, isSafeHttpUrl } from '../services/rssAndProxy';
+import { isChannelSubscribed } from '../services/subscriptionMatch';
 import type { PodcastChannel } from '../types/models';
 
 interface DiscoverViewProps {
@@ -71,18 +72,7 @@ export function DiscoverView({ onOpenChannel }: DiscoverViewProps) {
     syncSpreadsheet(false);
   }, []);
 
-  const subscribedKeys = useMemo(() => {
-    const keys = new Set<string>();
-    state.subscribedChannels.forEach((c) => {
-      keys.add(c.id);
-      const norm = normalizeFeedUrlKey(c.feedUrl);
-      if (norm) keys.add(norm);
-    });
-    return keys;
-  }, [state.subscribedChannels]);
-
-  const isSub = (ch: PodcastChannel) =>
-    subscribedKeys.has(ch.id) || subscribedKeys.has(normalizeFeedUrlKey(ch.feedUrl));
+  const isSub = (ch: PodcastChannel) => isChannelSubscribed(state.subscribedChannels, ch);
 
   useEffect(() => {
     const trimmed = query.trim();

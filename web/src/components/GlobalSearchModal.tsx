@@ -3,6 +3,7 @@ import { Check, Compass, Globe, ListMusic, Play, Plus, Search, X } from 'lucide-
 import { useAppState } from '../services/appState';
 import { useAudioEngine } from '../services/audioEngine';
 import { searchApplePodcasts } from '../services/itunesSearchService';
+import { isChannelSubscribed } from '../services/subscriptionMatch';
 import type { PodcastChannel, PodcastEpisode } from '../types/models';
 
 interface GlobalSearchModalProps {
@@ -214,9 +215,7 @@ export function GlobalSearchModal({
                 Apple Podcasts {searching ? '(a pesquisar...)' : `(${directoryResults.length})`}
               </div>
               {directoryResults.map((ch) => {
-                const sub = state.subscribedChannels.some(
-                  (s) => s.feedUrl === ch.feedUrl || s.id === ch.id
-                );
+                const sub = isChannelSubscribed(state.subscribedChannels, ch);
                 return (
                   <div
                     key={ch.id}
