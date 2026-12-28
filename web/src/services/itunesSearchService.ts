@@ -86,3 +86,54 @@ export function parseOpmlFeeds(opmlXml: string): OpmlFeedEntry[] {
   }
   return results;
 }
+
+function escapeXmlAttr(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/"/g, '&quot;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+
+export function buildOpmlXml(channels: PodcastChannel[]): string {
+  const dateCreated = new Date().toUTCString();
+  const outlines = channels
+    .filter((ch) => isSafeHttpUrl(ch.feedUrl))
+    .map(
+      (ch) =>
+        `      <outline type="rss" text="${escapeXmlAttr(ch.title)}" title="${escapeXmlAttr(
+          ch.title
+        )}" xmlUrl="${escapeXmlAttr(ch.feedUrl)}" />`
+    )
+    .join('\n');
+  return [
+    '<?xml version="1.0" encoding="UTF-8"?>',
+    '<opml version="2.0">',
+    '  <head>',
+    '    <title>LydraCast Subscriptions</title>',
+    `    <dateCreated>${escapeXmlAttr(dateCreated)}</dateCreated>`,
+    '  </head>',
+    '  <body>',
+    '    <outline text="feeds">',
+    outlines,
+    '    </outline>',
+    '  </body>',
+    '</opml>',
+  ].join('\n');
+}
+
+export function downloadOpmlFile(channels: PodcastChannel[]): number {
+  const valid = channels.filter((ch) => isSafeHttpUrl(ch.feedUrl));
+  if (valid.length === 0) return 0;
+  const xml = buildOpmlXml(valid);
+  const blob = new Blob([xml], { type: 'text/x-opml+xml;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = `lydracast-subscriptions-${new Date().toISOString().slice(0, 10)}.opml`;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  return valid.length;
+}

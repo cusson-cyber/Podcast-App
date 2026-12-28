@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState, type PointerEvent } from 'react';
 import { Archive, ArrowLeft, Inbox, ListEnd, ListStart, Play, Undo2 } from 'lucide-react';
 import { useAppState } from '../services/appState';
 import { useAudioEngine } from '../services/audioEngine';
@@ -7,6 +7,123 @@ import type { PodcastEpisode } from '../types/models';
 interface InboxViewProps {
   onBack?: () => void;
   onOpenEpisode: (episode: PodcastEpisode) => void;
+}
+
+function SwipeableInboxRow({
+  episode,
+  progressMs,
+  tab,
+  onOpen,
+  onPlay,
+  onPlayNext,
+  onPlayLast,
+  onArchive,
+  onUnarchive,
+}: {
+  episode: PodcastEpisode;
+  progressMs: number;
+  tab: 'inbox' | 'archived';
+  onOpen: () => void;
+  onPlay: () => void;
+  onPlayNext: () => void;
+  onPlayLast: () => void;
+  onArchive: () => void;
+  onUnarchive: () => void;
+}) {
+  const [offsetX, setOffsetX] = useState(0);
+  const startXRef = useRef<number | null>(null);
+
+  const onDown = (e: PointerEvent<HTMLElement>) => {
+    if (tab !== 'inbox' || (e.target as HTMLElement).closest('button')) return;
+    startXRef.current = e.clientX;
+  };
+
+  const onMove = (e: PointerEvent<HTMLElement>) => {
+    if (startXRef.current === null) return;
+    const dx = e.clientX - startXRef.current;
+    setOffsetX(Math.max(-96, Math.min(96, dx)));
+  };
+
+  const onUp = () => {
+    if (startXRef.current === null) return;
+    if (offsetX >= 68) onPlayNext();
+    else if (offsetX <= -68) onArchive();
+    startXRef.current = null;
+    setOffsetX(0);
+  };
+
+  return (
+    <article
+      className="card"
+      style={{
+        padding: '10px 12px',
+        display: 'flex',
+        gap: 10,
+        alignItems: 'center',
+        transform: offsetX !== 0 ? `translateX(${offsetX}px)` : undefined,
+        borderColor:
+          offsetX > 36
+            ? 'var(--primary)'
+            : offsetX < -36
+            ? 'var(--live-red)'
+            : undefined,
+        transition: startXRef.current === null ? 'transform 160ms ease' : undefined,
+      }}
+      onPointerDown={onDown}
+      onPointerMove={onMove}
+      onPointerUp={onUp}
+      onPointerCancel={onUp}
+    >
+      <div
+        style={{ display: 'flex', gap: 10, alignItems: 'center', flex: 1, minWidth: 0, cursor: 'pointer' }}
+        onClick={onOpen}
+      >
+        <img
+          src={episode.creatorAvatar || '/icon.svg'}
+          alt={episode.title}
+          style={{ width: 48, height: 48, borderRadius: 10, objectFit: 'cover', flexShrink: 0 }}
+          onError={(e) => {
+            e.currentTarget.src = '/icon.svg';
+          }}
+        />
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <div style={{ fontSize: 13.5, fontWeight: 700 }} className="truncate-2">{episode.title}</div>
+          <div style={{ fontSize: 11.5, color: 'var(--text-secondary)', marginTop: 2 }} className="truncate-1">
+            {episode.creatorName} · {progressMs > 0 ? 'Em curso' : episode.fullDuration}
+          </div>
+        </div>
+      </div>
+
+      <div style={{ display: 'flex', alignItems: 'center', flexShrink: 0 }}>
+        <button
+          type="button"
+          className="touch-target"
+          aria-label="Ouvir agora"
+          style={{ color: 'var(--play)' }}
+          onClick={onPlay}
+        >
+          <Play size={18} fill="currentColor" />
+        </button>
+        {tab === 'inbox' ? (
+          <>
+            <button type="button" className="touch-target" aria-label="Tocar a seguir" onClick={onPlayNext}>
+              <ListStart size={17} color="var(--primary)" />
+            </button>
+            <button type="button" className="touch-target" aria-label="Fim da fila" onClick={onPlayLast}>
+              <ListEnd size={17} />
+            </button>
+            <button type="button" className="touch-target" aria-label="Arquivar" onClick={onArchive}>
+              <Archive size={17} />
+            </button>
+          </>
+        ) : (
+          <button type="button" className="touch-target" aria-label="Devolver à entrada" onClick={onUnarchive}>
+            <Undo2 size={17} />
+          </button>
+        )}
+      </div>
+    </article>
+  );
 }
 
 export function InboxView({ onBack, onOpenEpisode }: InboxViewProps) {
@@ -39,25 +156,15 @@ export function InboxView({ onBack, onOpenEpisode }: InboxViewProps) {
           <h1 className="page-title" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <Inbox size={22} color="var(--primary)" /> Caixa de Entrada
           </h1>
-          <p className="page-subtitle">Triagem rápida para a fila (estilo Castro)</p>
+          <p className="page-subtitle">Deslize para a direita (a seguir) ou esquerda (arquivar)</p>
         </div>
       </header>
 
       <div className="segmented">
-        <button
-          type="button"
-          className={tab === 'inbox' ? 'active' : ''}
-          onClick={() => setTab('inbox')}
-          data-testid="inbox_tab_active"
-        >
+        <button type="button" className={tab === 'inbox' ? 'active' : ''} onClick={() => setTab('inbox')} data-testid="inbox_tab_active">
           Por triar ({inboxEpisodes.length})
         </button>
-        <button
-          type="button"
-          className={tab === 'archived' ? 'active' : ''}
-          onClick={() => setTab('archived')}
-          data-testid="inbox_tab_archived"
-        >
+        <button type="button" className={tab === 'archived' ? 'active' : ''} onClick={() => setTab('archived')} data-testid="inbox_tab_archived">
           Arquivados ({archivedEpisodes.length})
         </button>
       </div>
@@ -69,80 +176,20 @@ export function InboxView({ onBack, onOpenEpisode }: InboxViewProps) {
             : 'Nenhum episódio arquivado.'}
         </div>
       ) : (
-        <div style={{ display: 'grid', gap: 10 }}>
+        <div style={{ display: 'grid', gap: 8 }}>
           {list.map((ep) => (
-            <article key={ep.id} className="card" style={{ display: 'grid', gap: 10 }}>
-              <div
-                style={{ display: 'flex', gap: 12, alignItems: 'center', cursor: 'pointer' }}
-                onClick={() => onOpenEpisode(ep)}
-              >
-                <img
-                  src={ep.creatorAvatar || '/icon.svg'}
-                  alt={ep.title}
-                  style={{ width: 54, height: 54, borderRadius: 10, objectFit: 'cover', flexShrink: 0 }}
-                  onError={(e) => {
-                    e.currentTarget.src = '/icon.svg';
-                  }}
-                />
-                <div style={{ flex: 1, minWidth: 0 }}>
-                  <div style={{ fontSize: 14, fontWeight: 700 }} className="truncate-2">
-                    {ep.title}
-                  </div>
-                  <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 2 }} className="truncate-1">
-                    {ep.creatorName} · {ep.fullDuration}
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  className="touch-target"
-                  aria-label="Ouvir agora"
-                  style={{ color: 'var(--primary)' }}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    playEpisode(ep, state.episodeProgress[ep.id] ?? 0);
-                  }}
-                >
-                  <Play size={18} />
-                </button>
-              </div>
-
-              {tab === 'inbox' ? (
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 8 }}>
-                  <button
-                    type="button"
-                    className="btn-secondary"
-                    style={{ fontSize: 12 }}
-                    onClick={() => queuePlayNext(ep.id)}
-                  >
-                    <ListStart size={15} /> A seguir
-                  </button>
-                  <button
-                    type="button"
-                    className="btn-secondary"
-                    style={{ fontSize: 12 }}
-                    onClick={() => queuePlayLast(ep.id)}
-                  >
-                    <ListEnd size={15} /> Fim fila
-                  </button>
-                  <button
-                    type="button"
-                    className="btn-secondary"
-                    style={{ fontSize: 12 }}
-                    onClick={() => archiveEpisode(ep.id)}
-                  >
-                    <Archive size={15} /> Arquivar
-                  </button>
-                </div>
-              ) : (
-                <button
-                  type="button"
-                  className="btn-secondary"
-                  onClick={() => unarchiveEpisode(ep.id)}
-                >
-                  <Undo2 size={15} /> Devolver à entrada
-                </button>
-              )}
-            </article>
+            <SwipeableInboxRow
+              key={ep.id}
+              episode={ep}
+              progressMs={state.episodeProgress[ep.id] ?? 0}
+              tab={tab}
+              onOpen={() => onOpenEpisode(ep)}
+              onPlay={() => playEpisode(ep, state.episodeProgress[ep.id] ?? 0)}
+              onPlayNext={() => queuePlayNext(ep.id)}
+              onPlayLast={() => queuePlayLast(ep.id)}
+              onArchive={() => archiveEpisode(ep.id)}
+              onUnarchive={() => unarchiveEpisode(ep.id)}
+            />
           ))}
         </div>
       )}

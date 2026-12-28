@@ -1,8 +1,9 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import {
   ArrowDown,
   ArrowUp,
   BookmarkPlus,
+  GripVertical,
   Pause,
   Play,
   RotateCcw,
@@ -16,8 +17,9 @@ import { useAudioEngine } from '../services/audioEngine';
 import type { PodcastEpisode } from '../types/models';
 
 export function UpNextQueueSheet({ onClose }: { onClose: () => void }) {
-  const { state, moveQueueItem, toggleQueue, clearQueue } = useAppState();
+  const { state, moveQueueItem, moveQueueItemTo, toggleQueue, clearQueue } = useAppState();
   const { playEpisode } = useAudioEngine();
+  const [dragIndex, setDragIndex] = useState<number | null>(null);
 
   const items = state.queue
     .map((id) => state.episodes.find((ep) => ep.id === id))
@@ -44,7 +46,25 @@ export function UpNextQueueSheet({ onClose }: { onClose: () => void }) {
         ) : (
           <div style={{ display: 'grid', gap: 8 }}>
             {items.map((ep, idx) => (
-              <div key={ep.id} className="card" style={{ display: 'flex', alignItems: 'center', gap: 8, padding: 10 }}>
+              <div
+                key={ep.id}
+                draggable
+                onDragStart={() => setDragIndex(idx)}
+                onDragOver={(e) => e.preventDefault()}
+                onDrop={() => {
+                  if (dragIndex !== null) moveQueueItemTo(dragIndex, idx);
+                  setDragIndex(null);
+                }}
+                className="card"
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 8,
+                  padding: 10,
+                  opacity: dragIndex === idx ? 0.55 : 1,
+                }}
+              >
+                <GripVertical size={17} color="var(--text-secondary)" />
                 <div style={{ flex: 1, minWidth: 0, cursor: 'pointer' }} onClick={() => playEpisode(ep, state.episodeProgress[ep.id] ?? 0)}>
                   <div style={{ fontSize: 13, fontWeight: 700 }} className="truncate-1">{ep.title}</div>
                   <div style={{ fontSize: 11, color: 'var(--text-secondary)' }} className="truncate-1">

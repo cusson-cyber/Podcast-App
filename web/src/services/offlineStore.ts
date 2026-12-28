@@ -1,4 +1,4 @@
-import type { EpisodeTranscript } from '../types/models';
+import type { EpisodeSmartSummary, EpisodeTranscript } from '../types/models';
 
 const DB_NAME = 'lydra-offline-db';
 const DB_VERSION = 1;
@@ -123,6 +123,40 @@ export async function getCachedTranscript(episodeId: string): Promise<EpisodeTra
       tx.objectStore(STORE_TRANSCRIPTS).get(episodeId)
     );
     return item ?? null;
+  } catch {
+    return null;
+  }
+}
+
+const SUMMARY_CACHE_KEY = 'lydra_ai_summaries_v1';
+
+export async function saveCachedSummary(
+  episodeId: string,
+  summary: EpisodeSmartSummary
+): Promise<void> {
+  try {
+    const raw = localStorage.getItem(SUMMARY_CACHE_KEY);
+    const map: Record<string, EpisodeSmartSummary> = raw ? JSON.parse(raw) : {};
+    map[episodeId] = summary;
+    const keys = Object.keys(map);
+    if (keys.length > 30) {
+      keys
+        .sort((a, b) => (map[a]?.updatedAtMs ?? 0) - (map[b]?.updatedAtMs ?? 0))
+        .slice(0, keys.length - 30)
+        .forEach((k) => delete map[k]);
+    }
+    localStorage.setItem(SUMMARY_CACHE_KEY, JSON.stringify(map));
+  } catch {
+    // Ignore storage quota issues.
+  }
+}
+
+export async function getCachedSummary(episodeId: string): Promise<EpisodeSmartSummary | null> {
+  try {
+    const raw = localStorage.getItem(SUMMARY_CACHE_KEY);
+    if (!raw) return null;
+    const map = JSON.parse(raw) as Record<string, EpisodeSmartSummary>;
+    return map[episodeId] ?? null;
   } catch {
     return null;
   }

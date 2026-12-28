@@ -1,8 +1,23 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ArrowLeft, Check, CheckCircle2, ListPlus, Play, RefreshCw } from 'lucide-react';
+import {
+  ArrowLeft,
+  Check,
+  CheckCircle2,
+  ListPlus,
+  Play,
+  RefreshCw,
+  SlidersHorizontal,
+  Star,
+} from 'lucide-react';
+import { CategoryPickerModal, ChannelPlaybackProfileModal } from '../components/ChannelExtrasModals';
 import { LYDRA_CATEGORIES } from '../data/curatedData';
 import { useAppState } from '../services/appState';
 import { useAudioEngine } from '../services/audioEngine';
+import {
+  getChannelProfileKey,
+  loadUserPodcastRating,
+  saveUserPodcastRating,
+} from '../services/ratingService';
 import { fetchAndParseRss, formatDurationMs } from '../services/rssAndProxy';
 import type { PodcastChannel, PodcastEpisode } from '../types/models';
 
@@ -15,10 +30,14 @@ interface ChannelDetailViewProps {
 export function ChannelDetailView({ channel, onBack, onOpenEpisode }: ChannelDetailViewProps) {
   const {
     state,
+    user,
     toggleSubscribeChannel,
     toggleQueue,
     setCategoryOverride,
     getEffectiveCategory,
+    setChannelPlaybackProfile,
+    resetChannelPlaybackProfile,
+    getChannelPlaybackProfile,
     toggleChannelInCollection,
     mergeEpisodes,
     showToast,
@@ -31,10 +50,27 @@ export function ChannelDetailView({ channel, onBack, onOpenEpisode }: ChannelDet
   const [tab, setTab] = useState<'episodes' | 'about'>('episodes');
   const [refreshing, setRefreshing] = useState(false);
   const [feedError, setFeedError] = useState('');
+  const [rating, setRating] = useState<number>(0);
+  const [savingRating, setSavingRating] = useState(false);
+  const [showProfileModal, setShowProfileModal] = useState(false);
+  const [showCategoryModal, setShowCategoryModal] = useState(false);
 
+  const profileKey = getChannelProfileKey(channel);
+  const channelProfile = getChannelPlaybackProfile(profileKey);
+  const effectiveCategory = getEffectiveCategory(channel.id, channel.category);
   const isSubscribed = state.subscribedChannels.some(
     (c) => c.id === channel.id || c.feedUrl === channel.feedUrl
   );
+
+  useEffect(() => {
+    setRating(0);
+    if (!user) return;
+    loadUserPodcastRating(channel, user.uid)
+      .then((val) => {
+        if (val) setRating(val);
+      })
+      .catch(() => undefined);
+  }, [channel, user]);
 
   const channelEpisodes = useMemo(
     () =>
@@ -78,13 +114,29 @@ export function ChannelDetailView({ channel, onBack, onOpenEpisode }: ChannelDet
     }
   };
 
-  // Auto-load cached/live RSS when opening a show with no episodes loaded yet.
   useEffect(() => {
     if (channelEpisodes.length === 0 && channel.feedUrl) {
       loadFeed(false).catch(() => undefined);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [channel.feedUrl]);
+
+  const handleRate = async (stars: number) => {
+    if (!user) {
+      showToast('Inicie sessão com Google para avaliar podcasts.');
+      return;
+    }
+    setSavingRating(true);
+    setRating(stars);
+    try {
+      await saveUserPodcastRating(channel, user.uid, stars);
+      showToast(`Avaliação de ${stars} estrela(s) guardada.`);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Erro ao guardar avaliação.');
+    } finally {
+      setSavingRating(false);
+    }
+  };
 
   return (
     <div>
@@ -94,40 +146,80 @@ export function ChannelDetailView({ channel, onBack, onOpenEpisode }: ChannelDet
             <ArrowLeft size={19} />
           </span>
         </button>
-        <button
-          type="button"
-          className="btn-secondary"
-          disabled={refreshing}
-          onClick={() => loadFeed(true)}
-        >
-          <RefreshCw size={16} /> {refreshing ? 'A carregar...' : 'Atualizar RSS'}
-        </button>
+        <div style={{ display: 'flex', gap: 8 }}>
+          <button
+            type="button"
+            className={`android-icon-btn${channelProfile ? ' active' : ''}`}
+            onClick={() => setShowProfileModal(true)}
+            aria-label="Perfil de reprodução do canal"
+            data-testid="channel_profile_btn"
+          >
+            <span className="android-icon-btn-box">
+              <SlidersHorizontal size={18} />
+            </span>
+          </button>
+          <button
+            type="button"
+            className="btn-secondary"
+            disabled={refreshing}
+            onClick={() => loadFeed(true)}
+          >
+            <RefreshCw size={16} /> {refreshing ? '...' : 'Atualizar RSS'}
+          </button>
+        </div>
       </div>
 
-      <div className="card" style={{ display: 'flex', gap: 14, alignItems: 'center', marginBottom: 14, flexWrap: 'wrap' }}>
+      {/* Android ChannelDetails Hero Gradient Stage */}
+      <section className="channel-hero-stage" data-testid="channel_hero_stage">
         <img
           src={channel.imageUrl || '/lydracast-icon.jpg'}
           alt={channel.title}
-          style={{ width: 84, height: 84, borderRadius: 14, objectFit: 'cover', flexShrink: 0 }}
+          className="channel-hero-art"
           onError={(e) => {
             e.currentTarget.src = '/lydracast-icon.jpg';
           }}
         />
-        <div style={{ flex: 1, minWidth: 160 }}>
-          <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--primary)' }}>
-            {getEffectiveCategory(channel.id, channel.category)} · {channel.country}
-          </div>
-          <h1 style={{ margin: '3px 0', fontSize: 20, fontWeight: 900 }}>{channel.title}</h1>
-          <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>{channel.author}</div>
+        <button
+          type="button"
+          className="quick-chip coral"
+          style={{ height: 30 }}
+          onClick={() => setShowCategoryModal(true)}
+          data-testid="channel_category_pill"
+        >
+          {effectiveCategory} · {channel.country}
+        </button>
+        <div>
+          <h1 style={{ margin: 0, fontSize: 22, fontWeight: 900, lineHeight: 1.2 }}>{channel.title}</h1>
+          <div style={{ fontSize: 13, color: 'var(--text-secondary)', marginTop: 3 }}>{channel.author}</div>
         </div>
+
+        {/* 1-5 Star Firestore Rating */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 2 }} aria-label="Avaliação do podcast">
+          {[1, 2, 3, 4, 5].map((stars) => (
+            <button
+              key={stars}
+              type="button"
+              className="touch-target"
+              disabled={savingRating}
+              onClick={() => handleRate(stars)}
+              aria-label={`Avaliar com ${stars} estrelas`}
+              data-testid={`channel_rate_${stars}`}
+              style={{ color: stars <= rating ? 'var(--gold)' : 'var(--text-secondary)' }}
+            >
+              <Star size={20} fill={stars <= rating ? 'currentColor' : 'none'} />
+            </button>
+          ))}
+        </div>
+
         <button
           type="button"
           className={isSubscribed ? 'btn-secondary' : 'btn-primary'}
+          style={{ minWidth: 180 }}
           onClick={() => toggleSubscribeChannel(channel)}
         >
           {isSubscribed ? <><Check size={16} /> Subscrito</> : 'Subscrever'}
         </button>
-      </div>
+      </section>
 
       <div className="segmented">
         <button type="button" className={tab === 'episodes' ? 'active' : ''} onClick={() => setTab('episodes')}>
@@ -253,7 +345,7 @@ export function ChannelDetailView({ channel, onBack, onOpenEpisode }: ChannelDet
             Categoria personalizada (Para Você)
             <select
               className="select-field"
-              value={getEffectiveCategory(channel.id, channel.category)}
+              value={effectiveCategory}
               onChange={(e) => setCategoryOverride(channel.id, e.target.value)}
             >
               {LYDRA_CATEGORIES.filter((c) => c !== 'Todos').map((cat) => (
@@ -282,6 +374,27 @@ export function ChannelDetailView({ channel, onBack, onOpenEpisode }: ChannelDet
             </div>
           )}
         </div>
+      )}
+
+      {showProfileModal && (
+        <ChannelPlaybackProfileModal
+          channelTitle={channel.title}
+          profile={channelProfile}
+          defaultSpeed={state.playbackSpeed}
+          defaultIntroMs={state.skipIntroMs}
+          defaultOutroMs={state.skipOutroMs}
+          onSave={(next) => setChannelPlaybackProfile(profileKey, next)}
+          onReset={() => resetChannelPlaybackProfile(profileKey)}
+          onClose={() => setShowProfileModal(false)}
+        />
+      )}
+
+      {showCategoryModal && (
+        <CategoryPickerModal
+          selectedCategory={effectiveCategory}
+          onSelect={(cat) => setCategoryOverride(channel.id, cat)}
+          onClose={() => setShowCategoryModal(false)}
+        />
       )}
     </div>
   );

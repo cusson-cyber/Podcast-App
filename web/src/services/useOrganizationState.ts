@@ -45,7 +45,28 @@ export function useOrganizationActions(
         const next = prev.queue.slice();
         const [moved] = next.splice(index, 1);
         next.splice(target, 0, moved);
-        return { ...prev, queue: next };
+        return { ...prev, queue: next, lastUpdated: Date.now() };
+      });
+    },
+    [setState]
+  );
+
+  const moveQueueItemTo = useCallback(
+    (fromIndex: number, toIndex: number) => {
+      setState((prev) => {
+        if (
+          fromIndex === toIndex ||
+          fromIndex < 0 ||
+          toIndex < 0 ||
+          fromIndex >= prev.queue.length ||
+          toIndex >= prev.queue.length
+        ) {
+          return prev;
+        }
+        const next = prev.queue.slice();
+        const [moved] = next.splice(fromIndex, 1);
+        next.splice(toIndex, 0, moved);
+        return { ...prev, queue: next, lastUpdated: Date.now() };
       });
     },
     [setState]
@@ -220,7 +241,28 @@ export function useOrganizationActions(
         const next = prev.subscribedChannels.slice();
         const [moved] = next.splice(index, 1);
         next.splice(target, 0, moved);
-        return { ...prev, subscribedChannels: next };
+        return { ...prev, subscribedChannels: next, lastUpdated: Date.now() };
+      });
+    },
+    [setState]
+  );
+
+  const moveChannelToIndex = useCallback(
+    (fromIndex: number, toIndex: number) => {
+      setState((prev) => {
+        if (
+          fromIndex === toIndex ||
+          fromIndex < 0 ||
+          toIndex < 0 ||
+          fromIndex >= prev.subscribedChannels.length ||
+          toIndex >= prev.subscribedChannels.length
+        ) {
+          return prev;
+        }
+        const next = prev.subscribedChannels.slice();
+        const [moved] = next.splice(fromIndex, 1);
+        next.splice(toIndex, 0, moved);
+        return { ...prev, subscribedChannels: next, lastUpdated: Date.now() };
       });
     },
     [setState]
@@ -255,6 +297,7 @@ export function useOrganizationActions(
     queuePlayNext,
     queuePlayLast,
     moveQueueItem,
+    moveQueueItemTo,
     clearQueue,
     archiveEpisode,
     unarchiveEpisode,
@@ -268,6 +311,7 @@ export function useOrganizationActions(
     deletePlaylist,
     toggleEpisodeInPlaylist,
     reorderChannel,
+    moveChannelToIndex,
     addListeningTime,
     setStorageAutoRules,
     setToolbarActions,

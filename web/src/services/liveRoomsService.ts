@@ -113,16 +113,51 @@ export function subscribeLiveRoomMessages(
   });
 }
 
+export function subscribeLiveRoom(
+  roomId: string,
+  onData: (room: LiveRoomDoc | null) => void
+): Unsubscribe {
+  const db = getFirebaseDb();
+  if (!db) {
+    onData(null);
+    return () => undefined;
+  }
+  return onSnapshot(doc(db, 'live_rooms', roomId), (snap) => {
+    if (!snap.exists()) {
+      onData(null);
+      return;
+    }
+    const data = snap.data();
+    onData({
+      id: snap.id,
+      hostId: String(data.hostId ?? ''),
+      hostName: String(data.hostName ?? 'Anfitrião'),
+      title: String(data.title ?? 'Sala ao vivo'),
+      category: String(data.category ?? 'Geral'),
+      status: data.status === 'ENDED' ? 'ENDED' : 'LIVE',
+      contentType:
+        data.contentType === 'radio' || data.contentType === 'podcast'
+          ? data.contentType
+          : 'voice',
+      currentContentUrl: data.currentContentUrl ? String(data.currentContentUrl) : null,
+      viewerCount: Number(data.viewerCount) || 0,
+      createdAtMs: toMs(data.createdAt),
+    });
+  });
+}
+
 export async function createLiveRoom(input: {
   title: string;
   category: string;
   contentType: 'radio' | 'podcast' | 'voice';
+  currentContentUrl?: string | null;
 }): Promise<string> {
   const db = getFirebaseDb();
   const user = getFirebaseAuth()?.currentUser;
   if (!db || !user) throw new Error('Inicie sessão com Google para criar uma sala ao vivo.');
 
-  const ref = await addDoc(collection(db, 'live_rooms'), {
+  const trimmedUrl = (input.currentContentUrl || '').trim();
+  const payload: Record<string, unknown> = {
     hostId: user.uid,
     hostName: (user.displayName || user.email || 'Anfitrião').slice(0, 80),
     title: input.title.trim().slice(0, 140),
@@ -132,7 +167,10 @@ export async function createLiveRoom(input: {
     viewerCount: 1,
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
-  });
+  };
+  if (trimmedUrl) payload.currentContentUrl = trimmedUrl.slice(0, 600);
+
+  const ref = await addDoc(collection(db, 'live_rooms'), payload);
 
   await setDoc(doc(db, 'live_rooms', ref.id, 'participants', user.uid), {
     userId: user.uid,
@@ -144,6 +182,19 @@ export async function createLiveRoom(input: {
     joinedAt: serverTimestamp(),
   });
   return ref.id;
+}
+
+export async function updateLiveRoomContentUrl(
+  roomId: string,
+  currentContentUrl: string | null
+): Promise<void> {
+  const db = getFirebaseDb();
+  if (!db) return;
+  const clean = (currentContentUrl || '').trim();
+  await updateDoc(doc(db, 'live_rooms', roomId), {
+    currentContentUrl: clean ? clean.slice(0, 600) : null,
+    updatedAt: serverTimestamp(),
+  });
 }
 
 export async function joinLiveRoom(roomId: string, isHost: boolean): Promise<void> {

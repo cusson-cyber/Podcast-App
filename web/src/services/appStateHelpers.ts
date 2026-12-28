@@ -4,8 +4,10 @@ import type {
   Bookmark,
   ByokProviderEntry,
   ByokProviderId,
+  ChannelPlaybackProfile,
   CollectionFolder,
   CustomPlaylist,
+  ForYouDurationFilter,
   ListeningStats,
   PlayerToolbarAction,
   PodcastChannel,
@@ -58,9 +60,12 @@ export interface LocalPersistedState {
   storageAutoRules: StorageAutoRules;
   toolbarActions: PlayerToolbarAction[];
   categoryOverrides: Record<string, string>;
+  channelPlaybackProfiles: Record<string, ChannelPlaybackProfile>;
+  podcastGridMode: 'grid3' | 'grid2' | 'list';
   forYouCountry: string;
   forYouCategory: string;
   forYouLanguage: string;
+  forYouDuration: ForYouDurationFilter;
   playbackSpeed: number;
   skipIntroMs: number;
   skipOutroMs: number;
@@ -97,13 +102,26 @@ const DEFAULT_STATS: ListeningStats = {
 };
 
 export const DEFAULT_TOOLBAR_ACTIONS: PlayerToolbarAction[] = [
-  'speed',
-  'sleep',
+  'chapters',
+  'transcript',
+  'summary',
+  'qa',
   'effects',
+  'sleep',
+  'speed',
+  'playlist',
   'bookmark',
   'share',
   'car_mode',
 ];
+
+export function normalizeToolbarOrder(saved?: PlayerToolbarAction[]): PlayerToolbarAction[] {
+  if (!Array.isArray(saved) || saved.length === 0) return DEFAULT_TOOLBAR_ACTIONS;
+  const validSet = new Set<PlayerToolbarAction>(DEFAULT_TOOLBAR_ACTIONS);
+  const kept = saved.filter((id): id is PlayerToolbarAction => validSet.has(id));
+  const missing = DEFAULT_TOOLBAR_ACTIONS.filter((id) => !kept.includes(id));
+  return [...kept, ...missing];
+}
 
 export function loadInitialState(): LocalPersistedState {
   const base: LocalPersistedState = {
@@ -127,9 +145,12 @@ export function loadInitialState(): LocalPersistedState {
     storageAutoRules: { autoDeleteCompleted: false, maxCacheMb: 500 },
     toolbarActions: DEFAULT_TOOLBAR_ACTIONS,
     categoryOverrides: {},
+    channelPlaybackProfiles: {},
+    podcastGridMode: 'grid3',
     forYouCountry: 'Todos',
     forYouCategory: 'Todos',
     forYouLanguage: 'Todos',
+    forYouDuration: 'all',
     playbackSpeed: 1,
     skipIntroMs: 0,
     skipOutroMs: 0,
@@ -147,6 +168,8 @@ export function loadInitialState(): LocalPersistedState {
     return {
       ...base,
       ...saved,
+      toolbarActions: normalizeToolbarOrder(saved.toolbarActions),
+      channelPlaybackProfiles: saved.channelPlaybackProfiles ?? {},
       defaultExportOptions: { ...DEFAULT_EXPORT_OPTS, ...(saved.defaultExportOptions ?? {}) },
       listeningStats: { ...DEFAULT_STATS, ...(saved.listeningStats ?? {}) },
       smartFolders:

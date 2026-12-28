@@ -7,9 +7,16 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import type { AudioEffectsConfig, PlayableItem, PodcastEpisode, RadioStation } from '../types/models';
+import type {
+  AudioEffectsConfig,
+  ChannelPlaybackProfile,
+  PlayableItem,
+  PodcastEpisode,
+  RadioStation,
+} from '../types/models';
 import { getAudioBlob } from './offlineStore';
 import { buildProxyUrl, isSafeHttpUrl } from './rssAndProxy';
+import { useMediaSessionBindings } from './useMediaSessionBindings';
 import { DEFAULT_AUDIO_EFFECTS, WebAudioDsp } from './webAudioEngine';
 
 interface AudioContextValue {
@@ -43,6 +50,7 @@ interface AudioEngineProviderProps {
   initialSpeed: number;
   skipIntroMs: number;
   skipOutroMs: number;
+  resolveChannelProfile?: (ep: PodcastEpisode) => ChannelPlaybackProfile | undefined;
   onProgress?: (episodeId: string, positionMs: number, durationMs: number) => void;
   onEpisodeEnded?: (episodeId: string) => void;
   onPlaybackEvent?: (event: 'pause' | 'seek', episode: PodcastEpisode, posMs: number) => void;
@@ -55,6 +63,7 @@ export function AudioEngineProvider({
   initialSpeed,
   skipIntroMs,
   skipOutroMs,
+  resolveChannelProfile,
   onProgress,
   onEpisodeEnded,
   onPlaybackEvent,
@@ -68,6 +77,8 @@ export function AudioEngineProvider({
   const currentItemRef = useRef<PlayableItem | null>(null);
   const lastListenTickRef = useRef<number>(Date.now());
   const outroSkippedRef = useRef<boolean>(false);
+  const resolveProfileRef = useRef(resolveChannelProfile);
+  resolveProfileRef.current = resolveChannelProfile;
 
   const [currentItem, setCurrentItem] = useState<PlayableItem | null>(null);
   const [isPlaying, setIsPlaying] = useState(false);
@@ -81,9 +92,13 @@ export function AudioEngineProvider({
   const [sleepTimerRemainingSec, setSleepTimerRemainingSec] = useState<number | null>(null);
 
   useEffect(() => {
-    setPlaybackSpeedState(initialSpeed || 1);
-    if (audioRef.current && currentItemRef.current?.kind === 'episode') {
-      audioRef.current.playbackRate = initialSpeed || 1;
+    const item = currentItemRef.current;
+    const chSpeed = item?.kind === 'episode' ? resolveProfileRef.current?.(item.episode)?.speed : undefined;
+    if (chSpeed === undefined) {
+      setPlaybackSpeedState(initialSpeed || 1);
+      if (audioRef.current && item?.kind === 'episode') {
+        audioRef.current.playbackRate = initialSpeed || 1;
+      }
     }
   }, [initialSpeed]);
 
@@ -117,8 +132,7 @@ export function AudioEngineProvider({
 
   const getSignalLevel = useCallback(() => {
     if (!isPlaying) return 0;
-    const val = dspRef.current?.getRmsLevel() ?? -1;
-    return val;
+    return dspRef.current?.getRmsLevel() ?? -1;
   }, [isPlaying]);
 
   const revokeBlobUrl = useCallback(() => {
@@ -155,10 +169,15 @@ export function AudioEngineProvider({
       outroSkippedRef.current = false;
       lastListenTickRef.current = Date.now();
 
-      const effectiveStart = startMs > 0 ? startMs : skipIntroMs > 0 ? skipIntroMs : 0;
+      const chProfile = resolveProfileRef.current?.(episode);
+      const effectiveSpeed = chProfile?.speed ?? (initialSpeed || 1);
+      const effectiveSkipIntro = chProfile?.skipIntroMs ?? skipIntroMs;
+      const effectiveStart = startMs > 0 ? startMs : effectiveSkipIntro > 0 ? effectiveSkipIntro : 0;
+
       const item: PlayableItem = { kind: 'episode', episode };
       currentItemRef.current = item;
       setCurrentItem(item);
+      setPlaybackSpeedState(effectiveSpeed);
       setDurationMs(episode.fullDurationMs || 0);
       setPositionMs(effectiveStart);
       updateMediaSession(item);
@@ -175,7 +194,7 @@ export function AudioEngineProvider({
           throw new Error('Ligação de áudio inválida.');
         }
 
-        audio.playbackRate = playbackSpeed;
+        audio.playbackRate = effectiveSpeed;
         audio.currentTime = Math.max(0, effectiveStart / 1000);
         await audio.play();
         if (effects.enabled) ensureDsp();
@@ -187,7 +206,7 @@ export function AudioEngineProvider({
         );
       }
     },
-    [effects.enabled, ensureDsp, playbackSpeed, revokeBlobUrl, skipIntroMs, updateMediaSession]
+    [effects.enabled, ensureDsp, initialSpeed, revokeBlobUrl, skipIntroMs, updateMediaSession]
   );
 
   const playRadio = useCallback(
@@ -238,22 +257,28 @@ export function AudioEngineProvider({
     }
   }, []);
 
-  const seekToMs = useCallback((ms: number) => {
-    const audio = audioRef.current;
-    const item = currentItemRef.current;
-    if (!audio || item?.kind !== 'episode') return;
-    const clamped = Math.max(0, ms);
-    audio.currentTime = clamped / 1000;
-    setPositionMs(clamped);
-    onPlaybackEvent?.('seek', item.episode, Math.round(clamped));
-  }, [onPlaybackEvent]);
+  const seekToMs = useCallback(
+    (ms: number) => {
+      const audio = audioRef.current;
+      const item = currentItemRef.current;
+      if (!audio || item?.kind !== 'episode') return;
+      const clamped = Math.max(0, ms);
+      audio.currentTime = clamped / 1000;
+      setPositionMs(clamped);
+      onPlaybackEvent?.('seek', item.episode, Math.round(clamped));
+    },
+    [onPlaybackEvent]
+  );
 
   const seekByMs = useCallback(
     (deltaMs: number) => {
       const audio = audioRef.current;
       const item = currentItemRef.current;
       if (!audio || item?.kind !== 'episode') return;
-      const next = Math.max(0, Math.min((audio.duration || durationMs / 1000) * 1000, audio.currentTime * 1000 + deltaMs));
+      const next = Math.max(
+        0,
+        Math.min((audio.duration || durationMs / 1000) * 1000, audio.currentTime * 1000 + deltaMs)
+      );
       audio.currentTime = next / 1000;
       setPositionMs(next);
       onPlaybackEvent?.('seek', item.episode, Math.round(next));
@@ -302,7 +327,6 @@ export function AudioEngineProvider({
     setErrorText(null);
   }, [revokeBlobUrl]);
 
-  // Sleep timer countdown.
   useEffect(() => {
     if (sleepTimerRemainingSec === null) return undefined;
     if (sleepTimerRemainingSec <= 0) {
@@ -317,7 +341,6 @@ export function AudioEngineProvider({
     return () => window.clearTimeout(id);
   }, [sleepTimerRemainingSec]);
 
-  // Listening stats tick every 15s while playing.
   useEffect(() => {
     if (!isPlaying) return undefined;
     const id = window.setInterval(() => {
@@ -330,7 +353,6 @@ export function AudioEngineProvider({
         const topic = item.kind === 'episode' ? item.episode.topic : item.station.category;
         onListeningTick?.(topic, elapsedMin);
       }
-      // Gentle silence acceleration when Web Audio Skip Silence is enabled.
       if (effects.enabled && effects.skipSilence && item.kind === 'episode' && audioRef.current) {
         const lvl = dspRef.current?.getRmsLevel() ?? -1;
         if (lvl >= 0) {
@@ -341,50 +363,14 @@ export function AudioEngineProvider({
     return () => window.clearInterval(id);
   }, [effects.enabled, effects.skipSilence, isPlaying, onListeningTick, playbackSpeed]);
 
-  // Keyboard shortcuts & MediaSession handlers.
-  useEffect(() => {
-    if ('mediaSession' in navigator) {
-      navigator.mediaSession.setActionHandler('play', () => audioRef.current?.play().catch(() => undefined));
-      navigator.mediaSession.setActionHandler('pause', () => audioRef.current?.pause());
-      navigator.mediaSession.setActionHandler('seekbackward', () => seekByMs(-15000));
-      navigator.mediaSession.setActionHandler('seekforward', () => seekByMs(30000));
-      try {
-        navigator.mediaSession.setActionHandler('seekto', (details) => {
-          if (typeof details.seekTime === 'number') seekToMs(details.seekTime * 1000);
-        });
-      } catch {
-        // Older Safari versions may not support seekto.
-      }
-    }
-
-    const onKeyDown = (e: KeyboardEvent) => {
-      const target = e.target as HTMLElement | null;
-      if (
-        target &&
-        (target.tagName === 'INPUT' ||
-          target.tagName === 'TEXTAREA' ||
-          target.tagName === 'SELECT' ||
-          target.isContentEditable)
-      ) {
-        return;
-      }
-      if (!currentItemRef.current) return;
-      if (e.code === 'Space') {
-        e.preventDefault();
-        togglePlayPause();
-      } else if (e.code === 'ArrowRight' && currentItemRef.current.kind === 'episode') {
-        e.preventDefault();
-        seekByMs(30000);
-      } else if (e.code === 'ArrowLeft' && currentItemRef.current.kind === 'episode') {
-        e.preventDefault();
-        seekByMs(-15000);
-      } else if (e.key === 'm' || e.key === 'M') {
-        toggleMute();
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [seekByMs, seekToMs, toggleMute, togglePlayPause]);
+  useMediaSessionBindings({
+    audioRef,
+    currentItemRef,
+    seekByMs,
+    seekToMs,
+    toggleMute,
+    togglePlayPause,
+  });
 
   useEffect(() => {
     return () => {
@@ -432,7 +418,9 @@ export function AudioEngineProvider({
         onPause={(e) => {
           setIsPlaying(false);
           const item = currentItemRef.current;
-          if (item?.kind === 'episode') onPlaybackEvent?.('pause', item.episode, Math.round(e.currentTarget.currentTime * 1000));
+          if (item?.kind === 'episode') {
+            onPlaybackEvent?.('pause', item.episode, Math.round(e.currentTarget.currentTime * 1000));
+          }
         }}
         onWaiting={() => setIsBuffering(true)}
         onCanPlay={() => setIsBuffering(false)}
@@ -450,10 +438,11 @@ export function AudioEngineProvider({
           const dur = Number.isFinite(el.duration) ? Math.round(el.duration * 1000) : durationMs;
           setPositionMs(pos);
           onProgress?.(item.episode.id, pos, dur);
+          const activeSkipOutro = resolveProfileRef.current?.(item.episode)?.skipOutroMs ?? skipOutroMs;
           if (
-            skipOutroMs > 0 &&
-            dur > skipOutroMs + 5000 &&
-            pos >= dur - skipOutroMs &&
+            activeSkipOutro > 0 &&
+            dur > activeSkipOutro + 5000 &&
+            pos >= dur - activeSkipOutro &&
             !outroSkippedRef.current
           ) {
             outroSkippedRef.current = true;

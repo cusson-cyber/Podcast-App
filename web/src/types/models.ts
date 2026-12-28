@@ -1,7 +1,8 @@
-export type TabId = 'podcasts' | 'discover' | 'foryou' | 'radios' | 'profile';
+export type TabId = 'podcasts' | 'discover' | 'filters' | 'foryou' | 'profile';
 
 export type AppScreen =
   | { name: 'tab'; tab: TabId }
+  | { name: 'radios' }
   | { name: 'inbox' }
   | { name: 'filters' }
   | { name: 'smart_folders' }
@@ -24,7 +25,26 @@ export type TranscriptSource = 'AUTHOR_RSS' | 'AI_STREAMING' | 'AI_GENERATED' | 
 
 export type TranscriptStatus = 'IDLE' | 'LOADING' | 'PARTIAL' | 'READY' | 'NO_KEY' | 'FAILED';
 
-export type PlayerToolbarAction = 'speed' | 'sleep' | 'effects' | 'bookmark' | 'share' | 'car_mode';
+export type PlayerToolbarAction =
+  | 'chapters'
+  | 'transcript'
+  | 'summary'
+  | 'qa'
+  | 'effects'
+  | 'sleep'
+  | 'speed'
+  | 'playlist'
+  | 'bookmark'
+  | 'share'
+  | 'car_mode';
+
+export type ForYouDurationFilter = 'all' | 'short' | 'medium' | 'long';
+
+export interface ChannelPlaybackProfile {
+  speed?: number;
+  skipIntroMs?: number;
+  skipOutroMs?: number;
+}
 
 export interface AudioEffectsConfig {
   enabled: boolean;

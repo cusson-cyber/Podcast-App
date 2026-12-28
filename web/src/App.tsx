@@ -3,8 +3,10 @@ import { FullPlayerModal } from './components/FullPlayerModal';
 import { MiniPlayer } from './components/MiniPlayer';
 import { NavShell } from './components/NavShell';
 import { UpNextQueueSheet } from './components/PlayerSheets';
+import { PlayerSurface } from './components/PlayerSurface';
 import { AppStateProvider, useAppState } from './services/appState';
 import { AudioEngineProvider, useAudioEngine } from './services/audioEngine';
+import { getChannelProfileKey } from './services/ratingService';
 import { formatDurationMs } from './services/rssAndProxy';
 import type { AppScreen, PodcastEpisode } from './types/models';
 import { AiInsightsView } from './views/AiInsightsView';
@@ -69,6 +71,14 @@ function LydraShell({
         hasPlayer={Boolean(currentItem)}
         detailMode={detailMode}
         inboxCount={inboxCount}
+        rightPane={
+          <PlayerSurface
+            variant="docked"
+            onOpenEpisodeDetail={openEpisode}
+            onExplorePodcasts={() => setScreen({ name: 'tab', tab: 'discover' })}
+            onOpenSettings={() => setScreen({ name: 'settings' })}
+          />
+        }
       >
         {handoffCandidate && handoffEpisode && (
           <div
@@ -116,6 +126,11 @@ function LydraShell({
             onOpenEpisode={openEpisode}
             onOpenSettings={() => setScreen({ name: 'settings' })}
           />
+        ) : screen.name === 'radios' ? (
+          <RadiosView
+            onBack={goBackToPodcasts}
+            onOpenRadioDetail={(radioId) => setScreen({ name: 'radio_detail', radioId })}
+          />
         ) : screen.name === 'inbox' ? (
           <InboxView onBack={goBackToPodcasts} onOpenEpisode={openEpisode} />
         ) : screen.name === 'filters' ? (
@@ -145,7 +160,7 @@ function LydraShell({
         ) : screen.name === 'radio_detail' ? (
           <RadioDetailView
             radioId={screen.radioId}
-            onBack={() => setScreen({ name: 'tab', tab: 'radios' })}
+            onBack={() => setScreen({ name: 'radios' })}
           />
         ) : screen.name === 'channel_detail' ? (
           <ChannelDetailView
@@ -172,14 +187,12 @@ function LydraShell({
             onOpenChannel={(channel) => setScreen({ name: 'channel_detail', channel })}
             onOpenAiHub={() => setScreen({ name: 'ai_insights' })}
           />
+        ) : screen.tab === 'filters' ? (
+          <FiltersView onOpenEpisode={openEpisode} />
         ) : screen.tab === 'foryou' ? (
           <ForYouView
             onOpenEpisode={openEpisode}
             onOpenSettings={() => setScreen({ name: 'settings' })}
-          />
-        ) : screen.tab === 'radios' ? (
-          <RadiosView
-            onOpenRadioDetail={(radioId) => setScreen({ name: 'radio_detail', radioId })}
           />
         ) : (
           <ProfileView onNavigate={setScreen} />
@@ -188,7 +201,7 @@ function LydraShell({
 
       <MiniPlayer
         onOpenEpisode={openEpisode}
-        onOpenRadios={() => setScreen({ name: 'tab', tab: 'radios' })}
+        onOpenRadios={() => setScreen({ name: 'radios' })}
         onOpenFullPlayer={() => setShowFullPlayer(true)}
         onOpenQueue={() => setShowQueueSheet(true)}
       />
@@ -197,6 +210,10 @@ function LydraShell({
         <FullPlayerModal
           onClose={() => setShowFullPlayer(false)}
           onOpenEpisodeDetail={openEpisode}
+          onOpenSettings={() => {
+            setShowFullPlayer(false);
+            setScreen({ name: 'settings' });
+          }}
         />
       )}
 
@@ -221,6 +238,18 @@ function AudioBridge({
   const { state, recordProgress, markCompleted, setPlaybackPrefs, addListeningTime, flushSync } =
     useAppState();
   const [pendingNextEp, setPendingNextEp] = useState<PodcastEpisode | null>(null);
+
+  const resolveChannelProfile = useCallback(
+    (ep: PodcastEpisode) => {
+      const key = getChannelProfileKey({
+        id: ep.channelId,
+        feedUrl: ep.feedUrl,
+        title: ep.creatorName,
+      });
+      return state.channelPlaybackProfiles[key];
+    },
+    [state.channelPlaybackProfiles]
+  );
 
   const handleProgress = useCallback(
     (episodeId: string, pos: number) => {
@@ -254,6 +283,7 @@ function AudioBridge({
       initialSpeed={state.playbackSpeed}
       skipIntroMs={state.skipIntroMs}
       skipOutroMs={state.skipOutroMs}
+      resolveChannelProfile={resolveChannelProfile}
       onProgress={handleProgress}
       onPlaybackEvent={handlePlaybackEvent}
       onEpisodeEnded={handleEnded}

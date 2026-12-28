@@ -1,0 +1,155 @@
+import { useState } from 'react';
+import { X } from 'lucide-react';
+import { LYDRA_CATEGORIES, LYDRA_COUNTRIES } from '../data/curatedData';
+import type { ForYouDurationFilter } from '../types/models';
+
+interface ForYouFiltersModalProps {
+  country: string;
+  category: string;
+  language: string;
+  duration: ForYouDurationFilter;
+  onApply: (
+    country: string,
+    category: string,
+    language: string,
+    duration: ForYouDurationFilter
+  ) => void;
+  onClose: () => void;
+}
+
+const DURATIONS: Array<{ id: ForYouDurationFilter; label: string }> = [
+  { id: 'all', label: 'Qualquer' },
+  { id: 'short', label: 'Curto (< 15m)' },
+  { id: 'medium', label: 'Médio (15-45m)' },
+  { id: 'long', label: 'Longo (45m+)' },
+];
+
+const LANGUAGES = ['Todas', 'PT', 'EN', 'FR'];
+
+export function ForYouFiltersModal({
+  country,
+  category,
+  language,
+  duration,
+  onApply,
+  onClose,
+}: ForYouFiltersModalProps) {
+  const [draftCountry, setDraftCountry] = useState(country);
+  const [draftCategory, setDraftCategory] = useState(category);
+  const [draftLang, setDraftLang] = useState(language || 'Todas');
+  const [draftDuration, setDraftDuration] = useState<ForYouDurationFilter>(duration);
+
+  const handleReset = () => {
+    setDraftCountry('Todos');
+    setDraftCategory('Todos');
+    setDraftLang('Todas');
+    setDraftDuration('all');
+  };
+
+  return (
+    <div
+      className="modal-backdrop"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Filtros Para Você"
+      onClick={onClose}
+    >
+      <div className="modal-sheet" onClick={(e) => e.stopPropagation()} style={{ maxHeight: '85dvh', overflowY: 'auto' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
+          <h2 style={{ margin: 0, fontSize: 18, fontWeight: 900 }}>Filtros Para Você</h2>
+          <button type="button" className="icon-btn-uniform" onClick={onClose} aria-label="Fechar filtros">
+            <X size={20} />
+          </button>
+        </div>
+
+        <div style={{ display: 'grid', gap: 14 }}>
+          <div>
+            <div className="section-label">Duração</div>
+            <div className="chip-row">
+              {DURATIONS.map((d) => (
+                <button
+                  key={d.id}
+                  type="button"
+                  className={`chip${draftDuration === d.id ? ' selected' : ''}`}
+                  onClick={() => setDraftDuration(d.id)}
+                  data-testid={`foryou_duration_${d.id}`}
+                >
+                  {d.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div>
+            <div className="section-label">Idioma</div>
+            <div className="chip-row">
+              {LANGUAGES.map((lang) => (
+                <button
+                  key={lang}
+                  type="button"
+                  className={`chip${draftLang === lang ? ' selected' : ''}`}
+                  onClick={() => setDraftLang(lang)}
+                  data-testid={`foryou_lang_${lang}`}
+                >
+                  {lang}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div>
+            <div className="section-label">País / Região</div>
+            <div className="chip-row">
+              {LYDRA_COUNTRIES.map((c) => (
+                <button
+                  key={c}
+                  type="button"
+                  className={`chip${draftCountry === c ? ' selected' : ''}`}
+                  onClick={() => setDraftCountry(c)}
+                  data-testid={`foryou_country_${c}`}
+                >
+                  {c}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div>
+            <div className="section-label">Categoria</div>
+            <div className="chip-row" style={{ flexWrap: 'wrap' }}>
+              {LYDRA_CATEGORIES.map((cat) => (
+                <button
+                  key={cat}
+                  type="button"
+                  className={`chip${draftCategory === cat ? ' selected' : ''}`}
+                  onClick={() => setDraftCategory(cat)}
+                  data-testid={`foryou_cat_${cat}`}
+                >
+                  {cat}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+
+        <div style={{ display: 'flex', gap: 10, marginTop: 18 }}>
+          <button type="button" className="btn-secondary" style={{ flex: 1 }} onClick={handleReset}>
+            Limpar
+          </button>
+          <button
+            type="button"
+            className="btn-primary"
+            style={{ flex: 2 }}
+            onClick={() => {
+              onApply(draftCountry, draftCategory, draftLang, draftDuration);
+              onClose();
+            }}
+            data-testid="foryou_apply_filters_btn"
+          >
+            Aplicar Filtros
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}

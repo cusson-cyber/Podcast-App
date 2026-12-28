@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import {
+  ArrowLeft,
   Bookmark,
   BookmarkCheck,
   Heart,
@@ -18,8 +19,10 @@ import type { RadioStation } from '../types/models';
 
 export function RadiosView({
   onOpenRadioDetail,
+  onBack,
 }: {
   onOpenRadioDetail?: (radioId: string) => void;
+  onBack?: () => void;
 } = {}) {
   const { allRadios, state, toggleFavoriteRadio, addCustomRadio } = useAppState();
   const { currentItem, isPlaying, isBuffering, playRadio, togglePlayPause } = useAudioEngine();
@@ -76,22 +79,29 @@ export function RadiosView({
     <div>
       {/* Android RadiosTopBar replica */}
       <header className="page-header" style={{ marginBottom: 10 }}>
-        <div>
-          <h1 className="page-title" style={{ display: 'flex', alignItems: 'center', gap: 7, fontSize: 24 }}>
-            <span>Rádios</span>
-            <span
-              className="live-dot"
-              aria-hidden="true"
-              style={{
-                width: 7,
-                height: 7,
-                background: heroPlaying ? 'var(--primary)' : 'color-mix(in srgb, var(--primary) 45%, transparent)',
-              }}
-            />
-          </h1>
-          <p className="page-subtitle" style={{ fontSize: 11 }}>
-            <span>{allRadios.length} estações globais</span>
-          </p>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          {onBack && (
+            <button type="button" className="icon-btn-uniform" onClick={onBack} aria-label="Voltar">
+              <ArrowLeft size={20} />
+            </button>
+          )}
+          <div>
+            <h1 className="page-title" style={{ display: 'flex', alignItems: 'center', gap: 7, fontSize: 24 }}>
+              <span>Rádios</span>
+              <span
+                className="live-dot"
+                aria-hidden="true"
+                style={{
+                  width: 7,
+                  height: 7,
+                  background: heroPlaying ? 'var(--primary)' : 'color-mix(in srgb, var(--primary) 45%, transparent)',
+                }}
+              />
+            </h1>
+            <p className="page-subtitle" style={{ fontSize: 11 }}>
+              <span>{allRadios.length} estações globais</span>
+            </p>
+          </div>
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center' }}>

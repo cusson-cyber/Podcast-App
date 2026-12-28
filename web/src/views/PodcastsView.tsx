@@ -1,11 +1,13 @@
-import { useMemo, useRef, useState, type FormEvent } from 'react';
+import { useMemo, useState } from 'react';
 import {
   ArrowDown,
   ArrowUp,
-  Compass,
+  Columns2,
   Filter,
   FolderKanban,
   FolderPlus,
+  Globe,
+  GripVertical,
   History,
   Inbox,
   LayoutGrid,
@@ -13,16 +15,15 @@ import {
   ListMusic,
   Plus,
   Radio,
-  Rss,
   Settings,
-  Upload,
   Users,
 } from 'lucide-react';
 import { ContinueListeningCarousel } from '../components/ContinueListeningCarousel';
+import { GlobalSearchModal } from '../components/GlobalSearchModal';
+import { PodcastsImportDrawer } from '../components/PodcastsImportDrawer';
 import { useAppState } from '../services/appState';
 import { useAudioEngine } from '../services/audioEngine';
 import { formatAuthError, isFirebaseConfigured, signInWithGoogle } from '../services/firebaseClient';
-import { parseOpmlFeeds } from '../services/itunesSearchService';
 import type { AppScreen, PodcastChannel, PodcastEpisode } from '../types/models';
 
 interface PodcastsViewProps {
@@ -41,41 +42,55 @@ export function PodcastsView({
   const {
     state,
     user,
-    importRssFeed,
     createCollectionFolder,
     toggleChannelInCollection,
     reorderChannel,
+    moveChannelToIndex,
+    setPodcastGridMode,
     getEffectiveCategory,
     showToast,
   } = useAppState();
   const { currentItem, isPlaying, playEpisode } = useAudioEngine();
 
-  const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
   const [activeCollection, setActiveCollection] = useState<string>('ALL');
-  const [rssUrl, setRssUrl] = useState('');
   const [newCollection, setNewCollection] = useState('');
   const [showImport, setShowImport] = useState(false);
-  const [importing, setImporting] = useState(false);
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const [showGlobalSearch, setShowGlobalSearch] = useState(false);
+  const [showNewFolderInput, setShowNewFolderInput] = useState(false);
+  const [dragIdx, setDragIdx] = useState<number | null>(null);
 
   const isPlayingRadio = currentItem?.kind === 'radio' && isPlaying;
+  const viewMode = state.podcastGridMode;
+
+  const cycleViewMode = () => {
+    const next = viewMode === 'grid3' ? 'grid2' : viewMode === 'grid2' ? 'list' : 'grid3';
+    setPodcastGridMode(next);
+  };
 
   const inProgressEpisodes = useMemo(() => {
     const completedSet = new Set(state.completedEpisodeIds);
     const historyIndex = new Map<string, number>();
     state.historyEpisodeIds.forEach((id, idx) => historyIndex.set(id, idx));
     return state.episodes
-      .filter((ep) => {
-        const pos = state.episodeProgress[ep.id] || 0;
-        return pos > 0 && !completedSet.has(ep.id);
-      })
-      .sort((a, b) => {
-        const ia = historyIndex.get(a.id) ?? Number.MAX_SAFE_INTEGER;
-        const ib = historyIndex.get(b.id) ?? Number.MAX_SAFE_INTEGER;
-        return ia - ib;
-      })
+      .filter((ep) => (state.episodeProgress[ep.id] || 0) > 0 && !completedSet.has(ep.id))
+      .sort((a, b) => (historyIndex.get(a.id) ?? 99999) - (historyIndex.get(b.id) ?? 99999))
       .slice(0, 10);
   }, [state.completedEpisodeIds, state.episodeProgress, state.episodes, state.historyEpisodeIds]);
+
+  const channelMetrics = useMemo(() => {
+    const completed = new Set(state.completedEpisodeIds);
+    const map = new Map<string, { unplayed: number; progressPct: number; hasStarted: boolean }>();
+    for (const ch of state.subscribedChannels) {
+      const eps = state.episodes.filter(
+        (ep) => ep.channelId === ch.id || (ch.feedUrl && ep.feedUrl === ch.feedUrl)
+      );
+      const unplayed = eps.filter((ep) => !completed.has(ep.id)).length;
+      const started = eps.some((ep) => (state.episodeProgress[ep.id] || 0) > 0);
+      const pct = eps.length > 0 ? Math.round(((eps.length - unplayed) / eps.length) * 100) : 0;
+      map.set(ch.id, { unplayed, progressPct: pct, hasStarted: started });
+    }
+    return map;
+  }, [state.completedEpisodeIds, state.episodeProgress, state.episodes, state.subscribedChannels]);
 
   const visibleChannels =
     activeCollection === 'ALL'
@@ -84,44 +99,6 @@ export function PodcastsView({
           const cf = state.collectionFolders.find((f) => f.id === activeCollection);
           return cf?.feedUrls.includes(c.feedUrl);
         });
-
-  const handleImportRss = async (e: FormEvent) => {
-    e.preventDefault();
-    if (!rssUrl.trim()) return;
-    setImporting(true);
-    try {
-      await importRssFeed(rssUrl.trim());
-      setRssUrl('');
-      setShowImport(false);
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Falha ao importar feed RSS.');
-    } finally {
-      setImporting(false);
-    }
-  };
-
-  const handleOpmlUpload = async (file: File | undefined) => {
-    if (!file) return;
-    setImporting(true);
-    try {
-      const text = await file.text();
-      const entries = parseOpmlFeeds(text).slice(0, 15);
-      let imported = 0;
-      for (const entry of entries) {
-        try {
-          await importRssFeed(entry.feedUrl);
-          imported += 1;
-        } catch {
-          // Continue with remaining OPML feeds.
-        }
-      }
-      showToast(`${imported} feed(s) importado(s) do OPML.`);
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Erro ao ler OPML.');
-    } finally {
-      setImporting(false);
-    }
-  };
 
   return (
     <div>
@@ -137,18 +114,19 @@ export function PodcastsView({
           <button
             type="button"
             className="android-icon-btn"
-            onClick={() => onNavigate({ name: 'tab', tab: 'discover' })}
+            onClick={() => setShowGlobalSearch(true)}
             aria-label="Pesquisa global"
+            data-testid="podcasts_global_search_btn"
           >
             <span className="android-icon-btn-box circular" style={{ color: 'var(--primary)' }}>
-              <Compass size={19} />
+              <Globe size={19} />
             </span>
           </button>
           <button
             type="button"
             className={`android-icon-btn${showImport ? ' active' : ''}`}
             onClick={() => setShowImport((v) => !v)}
-            aria-label="Importar RSS ou OPML"
+            aria-label="Importar ou exportar RSS e OPML"
             data-testid="podcasts_import_btn"
           >
             <span className="android-icon-btn-box">
@@ -158,11 +136,18 @@ export function PodcastsView({
           <button
             type="button"
             className="android-icon-btn"
-            onClick={() => setViewMode((m) => (m === 'grid' ? 'list' : 'grid'))}
-            aria-label="Alternar grelha e lista"
+            onClick={cycleViewMode}
+            aria-label="Alternar grelha 3, grelha 2 e lista"
+            data-testid="podcasts_grid_toggle_btn"
           >
             <span className="android-icon-btn-box">
-              {viewMode === 'grid' ? <List size={19} /> : <LayoutGrid size={19} />}
+              {viewMode === 'grid3' ? (
+                <LayoutGrid size={18} />
+              ) : viewMode === 'grid2' ? (
+                <Columns2 size={18} />
+              ) : (
+                <List size={18} />
+              )}
             </span>
           </button>
           <button
@@ -189,32 +174,20 @@ export function PodcastsView({
             Tudo
           </button>
         </span>
-
         <span className="quick-chip-wrap">
-          <button
-            type="button"
-            className="quick-chip coral"
-            onClick={() => onNavigate({ name: 'tab', tab: 'radios' })}
-          >
+          <button type="button" className="quick-chip coral" onClick={() => onNavigate({ name: 'radios' })}>
             <Radio size={15} color="var(--primary)" />
             <span style={{ color: isPlayingRadio ? 'var(--primary)' : undefined }}>Rádios</span>
             {isPlayingRadio && <span className="pulsing-dot" style={{ background: 'var(--primary)' }} />}
           </button>
         </span>
-
         <span className="quick-chip-wrap">
-          <button
-            type="button"
-            className="quick-chip live"
-            onClick={() => onNavigate({ name: 'live_streams' })}
-          >
+          <button type="button" className="quick-chip live" onClick={() => onNavigate({ name: 'live_streams' })}>
             <Users size={15} color="var(--live-red)" />
             <span>Sala ao vivo</span>
           </button>
         </span>
-
         <span className="quick-chip-divider" aria-hidden="true" />
-
         <span className="quick-chip-wrap">
           <button type="button" className="quick-chip" onClick={() => onNavigate({ name: 'inbox' })}>
             <Inbox size={14} color="var(--primary)" /> Entrada ({inboxCount})
@@ -264,9 +237,7 @@ export function PodcastsView({
             className="btn-primary"
             style={{ minHeight: 40, fontSize: 12.5 }}
             data-testid="podcasts_google_signin_btn"
-            onClick={() =>
-              signInWithGoogle().catch((err) => showToast(formatAuthError(err)))
-            }
+            onClick={() => signInWithGoogle().catch((err) => showToast(formatAuthError(err)))}
           >
             Entrar com Google
           </button>
@@ -277,122 +248,141 @@ export function PodcastsView({
         episodes={inProgressEpisodes}
         episodeProgress={state.episodeProgress}
         onResume={(ep, posMs) => {
-          playEpisode(ep, posMs).catch(() =>
-            showToast('Áudio indisponível neste browser.')
-          );
+          playEpisode(ep, posMs).catch(() => showToast('Áudio indisponível neste browser.'));
         }}
         onOpenEpisode={onOpenEpisode}
       />
 
-      {/* RSS & OPML Import Drawer */}
-      {showImport && (
-        <div className="card" style={{ display: 'grid', gap: 10, marginBottom: 14 }}>
-          <form onSubmit={handleImportRss} style={{ display: 'flex', gap: 8 }}>
+      {/* Inline "Suas pastas" Shelf matching Android PodcastsTabFoldersSection */}
+      <section style={{ marginBottom: 14 }}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 }}>
+          <span className="section-label" style={{ margin: 0 }}>Suas pastas</span>
+          <button
+            type="button"
+            className="quick-chip coral"
+            style={{ height: 32, fontSize: 11 }}
+            onClick={() => setShowNewFolderInput((v) => !v)}
+          >
+            <FolderPlus size={13} color="var(--primary)" /> + Nova
+          </button>
+        </div>
+        {showNewFolderInput && (
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (!newCollection.trim()) return;
+              createCollectionFolder(newCollection);
+              setNewCollection('');
+              setShowNewFolderInput(false);
+            }}
+            style={{ display: 'flex', gap: 6, marginBottom: 8 }}
+          >
             <input
               className="input-field"
-              type="url"
-              value={rssUrl}
-              onChange={(e) => setRssUrl(e.target.value)}
-              placeholder="URL do feed RSS (https://...)"
+              value={newCollection}
+              onChange={(e) => setNewCollection(e.target.value)}
+              placeholder="Nome da nova pasta..."
             />
-            <button type="submit" className="btn-primary" disabled={importing}>
-              <Rss size={16} /> {importing ? '...' : 'Subscrever'}
-            </button>
+            <button type="submit" className="btn-primary">Criar</button>
           </form>
-          <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept=".opml,.xml"
-              className="sr-only"
-              onChange={(e) => handleOpmlUpload(e.target.files?.[0])}
-            />
-            <button
-              type="button"
-              className="btn-secondary"
-              disabled={importing}
-              onClick={() => fileInputRef.current?.click()}
-            >
-              <Upload size={16} /> Importar OPML
-            </button>
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                if (!newCollection.trim()) return;
-                createCollectionFolder(newCollection);
-                setNewCollection('');
-              }}
-              style={{ display: 'flex', gap: 6, flex: 1, minWidth: 200 }}
-            >
-              <input
-                className="input-field"
-                value={newCollection}
-                onChange={(e) => setNewCollection(e.target.value)}
-                placeholder="Nova coleção..."
-              />
-              <button type="submit" className="icon-btn-uniform" aria-label="Criar coleção">
-                <FolderPlus size={18} />
+        )}
+        {state.collectionFolders.length > 0 && (
+          <div className="chip-row">
+            {state.collectionFolders.map((cf) => (
+              <button
+                key={cf.id}
+                type="button"
+                className={`chip${activeCollection === cf.id ? ' selected' : ''}`}
+                style={{ minHeight: 40 }}
+                onClick={() => setActiveCollection(activeCollection === cf.id ? 'ALL' : cf.id)}
+              >
+                {cf.name} ({cf.feedUrls.length})
               </button>
-            </form>
+            ))}
           </div>
-        </div>
-      )}
+        )}
+      </section>
 
-      {/* Collection Folder Filter */}
-      {state.collectionFolders.length > 0 && (
-        <div className="chip-row" style={{ marginBottom: 14 }}>
-          {state.collectionFolders.map((cf) => (
-            <button
-              key={cf.id}
-              type="button"
-              className={`chip${activeCollection === cf.id ? ' selected' : ''}`}
-              onClick={() => setActiveCollection(activeCollection === cf.id ? 'ALL' : cf.id)}
-            >
-              {cf.name} ({cf.feedUrls.length})
-            </button>
-          ))}
-        </div>
-      )}
+      {/* RSS & OPML Import/Export Drawer */}
+      {showImport && <PodcastsImportDrawer onImported={() => setShowImport(false)} />}
 
       {visibleChannels.length === 0 ? (
         <div className="card" style={{ textAlign: 'center', padding: 28, color: 'var(--text-secondary)', fontSize: 13 }}>
           Nenhum canal aqui. Pesquise em <strong>Descobrir</strong> ou importe um feed RSS.
         </div>
-      ) : viewMode === 'grid' ? (
-        <div className="radio-grid">
-          {visibleChannels.map((ch) => (
-            <article
-              key={ch.id}
-              className="radio-card card-interactive"
-              style={{ cursor: 'pointer' }}
-              onClick={() => onOpenChannel(ch)}
-            >
-              <img
-                src={ch.imageUrl || '/lydracast-icon.jpg'}
-                alt={ch.title}
-                className="radio-card-art"
-                onError={(e) => {
-                  e.currentTarget.src = '/lydracast-icon.jpg';
+      ) : viewMode !== 'list' ? (
+        <div className={`podcasts-bleed-grid${viewMode === 'grid2' ? ' cols-2' : ''}`}>
+          {visibleChannels.map((ch, idx) => {
+            const metrics = channelMetrics.get(ch.id);
+            const unplayed = metrics?.unplayed ?? 0;
+            const progressPct = metrics?.progressPct ?? 0;
+            return (
+              <article
+                key={ch.id}
+                draggable={activeCollection === 'ALL'}
+                onDragStart={() => setDragIdx(idx)}
+                onDragOver={(e) => e.preventDefault()}
+                onDrop={() => {
+                  if (dragIdx !== null && activeCollection === 'ALL') {
+                    moveChannelToIndex(dragIdx, idx);
+                  }
+                  setDragIdx(null);
                 }}
-              />
-              <div style={{ fontSize: 13, fontWeight: 700 }} className="truncate-1">
-                {ch.title}
-              </div>
-              <div style={{ fontSize: 11, color: 'var(--text-secondary)' }} className="truncate-1">
-                {getEffectiveCategory(ch.id, ch.category)}
-              </div>
-            </article>
-          ))}
+                onDragEnd={() => setDragIdx(null)}
+                className={`podcast-bleed-card${dragIdx === idx ? ' dragging' : ''}`}
+                onClick={() => onOpenChannel(ch)}
+                data-testid={`podcast_tile_${ch.id}`}
+              >
+                <img
+                  src={ch.imageUrl || '/lydracast-icon.jpg'}
+                  alt={ch.title}
+                  className="podcast-bleed-img"
+                  onError={(e) => {
+                    e.currentTarget.src = '/lydracast-icon.jpg';
+                  }}
+                />
+                {unplayed > 0 && (
+                  <div className="bleed-badge-cluster">
+                    {!metrics?.hasStarted && <span className="bleed-new-pill">NOVO</span>}
+                    <span className="bleed-unplayed-badge tabular">{unplayed > 99 ? '99+' : unplayed}</span>
+                  </div>
+                )}
+                <div className="podcast-bleed-scrim">
+                  <div style={{ fontSize: 12, fontWeight: 800, color: '#ffffff', lineHeight: 1.2 }} className="truncate-2">
+                    {ch.title}
+                  </div>
+                  <div style={{ fontSize: 10, fontWeight: 600, color: 'rgba(255,255,255,0.74)' }} className="truncate-1">
+                    {getEffectiveCategory(ch.id, ch.category)}
+                  </div>
+                </div>
+                {progressPct > 0 && (
+                  <div className="bleed-progress-track">
+                    <div className="bleed-progress-fill" style={{ width: `${progressPct}%` }} />
+                  </div>
+                )}
+              </article>
+            );
+          })}
         </div>
       ) : (
         <div style={{ display: 'grid', gap: 8 }}>
           {visibleChannels.map((ch, idx) => (
             <article
               key={ch.id}
+              draggable={activeCollection === 'ALL'}
+              onDragStart={() => setDragIdx(idx)}
+              onDragOver={(e) => e.preventDefault()}
+              onDrop={() => {
+                if (dragIdx !== null && activeCollection === 'ALL') {
+                  moveChannelToIndex(dragIdx, idx);
+                }
+                setDragIdx(null);
+              }}
               className="radio-list-row"
-              style={{ cursor: 'pointer' }}
+              style={{ cursor: 'pointer', opacity: dragIdx === idx ? 0.55 : 1 }}
               onClick={() => onOpenChannel(ch)}
             >
+              {activeCollection === 'ALL' && <GripVertical size={16} color="var(--text-secondary)" />}
               <img
                 src={ch.imageUrl || '/lydracast-icon.jpg'}
                 alt={ch.title}
@@ -407,7 +397,7 @@ export function PodcastsView({
                   {ch.author} · {getEffectiveCategory(ch.id, ch.category)}
                 </div>
               </div>
-              {activeCollection !== 'ALL' && (
+              {activeCollection !== 'ALL' ? (
                 <button
                   type="button"
                   className="chip"
@@ -418,8 +408,7 @@ export function PodcastsView({
                 >
                   Remover
                 </button>
-              )}
-              {activeCollection === 'ALL' && (
+              ) : (
                 <div style={{ display: 'flex' }} onClick={(e) => e.stopPropagation()}>
                   <button type="button" className="touch-target" disabled={idx === 0} onClick={() => reorderChannel(idx, -1)} aria-label="Mover canal para cima">
                     <ArrowUp size={16} />
@@ -432,6 +421,15 @@ export function PodcastsView({
             </article>
           ))}
         </div>
+      )}
+
+      {showGlobalSearch && (
+        <GlobalSearchModal
+          onClose={() => setShowGlobalSearch(false)}
+          onOpenChannel={onOpenChannel}
+          onOpenEpisode={(ep) => onOpenEpisode?.(ep)}
+          onOpenPlaylists={() => onNavigate({ name: 'playlists' })}
+        />
       )}
     </div>
   );

@@ -13,6 +13,8 @@ import type {
   Bookmark,
   ByokProviderEntry,
   ByokProviderId,
+  ChannelPlaybackProfile,
+  ForYouDurationFilter,
   PlaybackHandoffCandidate,
   PodcastChannel,
   PodcastEpisode,
@@ -53,8 +55,17 @@ interface AppStateContextValue extends OrgActions {
   vaultEncrypted: boolean;
   showToast: (msg: string) => void;
   setThemePreference: (pref: ThemePreference) => void;
-  setForYouFilter: (country: string, category: string, language?: string) => void;
+  setPodcastGridMode: (mode: 'grid3' | 'grid2' | 'list') => void;
+  setForYouFilter: (
+    country: string,
+    category: string,
+    language?: string,
+    duration?: ForYouDurationFilter
+  ) => void;
   setCategoryOverride: (channelId: string, category: string) => void;
+  setChannelPlaybackProfile: (channelKey: string, profile: ChannelPlaybackProfile) => void;
+  resetChannelPlaybackProfile: (channelKey: string) => void;
+  getChannelPlaybackProfile: (channelKey: string) => ChannelPlaybackProfile | undefined;
   toggleQueue: (episodeId: string) => void;
   toggleLike: (episodeId: string) => void;
   toggleFavoriteRadio: (radioId: string) => void;
@@ -128,13 +139,23 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
     setState((prev) => ({ ...prev, themePreference, lastUpdated: Date.now() }));
   }, []);
 
+  const setPodcastGridMode = useCallback((podcastGridMode: 'grid3' | 'grid2' | 'list') => {
+    setState((prev) => ({ ...prev, podcastGridMode }));
+  }, []);
+
   const setForYouFilter = useCallback(
-    (forYouCountry: string, forYouCategory: string, forYouLanguage?: string) => {
+    (
+      forYouCountry: string,
+      forYouCategory: string,
+      forYouLanguage?: string,
+      forYouDuration?: ForYouDurationFilter
+    ) => {
       setState((prev) => ({
         ...prev,
         forYouCountry,
         forYouCategory,
         forYouLanguage: forYouLanguage ?? prev.forYouLanguage,
+        forYouDuration: forYouDuration ?? prev.forYouDuration,
       }));
     },
     []
@@ -149,6 +170,37 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       showToast(`Categoria atualizada para "${category}".`);
     },
     [showToast]
+  );
+
+  const setChannelPlaybackProfile = useCallback(
+    (channelKey: string, profile: ChannelPlaybackProfile) => {
+      setState((prev) => ({
+        ...prev,
+        channelPlaybackProfiles: {
+          ...prev.channelPlaybackProfiles,
+          [channelKey]: profile,
+        },
+      }));
+      showToast('Perfil de reprodução do canal guardado.');
+    },
+    [showToast]
+  );
+
+  const resetChannelPlaybackProfile = useCallback(
+    (channelKey: string) => {
+      setState((prev) => {
+        const next = { ...prev.channelPlaybackProfiles };
+        delete next[channelKey];
+        return { ...prev, channelPlaybackProfiles: next };
+      });
+      showToast('Perfil do canal reposto para o padrão.');
+    },
+    [showToast]
+  );
+
+  const getChannelPlaybackProfile = useCallback(
+    (channelKey: string) => stateRef.current.channelPlaybackProfiles[channelKey],
+    []
   );
 
   const toggleQueue = useCallback(
@@ -377,8 +429,12 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
         ...orgActions,
         showToast,
         setThemePreference,
+        setPodcastGridMode,
         setForYouFilter,
         setCategoryOverride,
+        setChannelPlaybackProfile,
+        resetChannelPlaybackProfile,
+        getChannelPlaybackProfile,
         toggleQueue,
         toggleLike,
         toggleFavoriteRadio,

@@ -5,6 +5,7 @@ import {
   Download,
   FileText,
   Heart,
+  Image,
   ListPlus,
   Pause,
   Play,
@@ -12,6 +13,7 @@ import {
 } from 'lucide-react';
 import { EpisodeDetailSections } from '../components/EpisodeDetailSections';
 import { ExportStudyModal } from '../components/ExportStudyModal';
+import { QuoteCardModal } from '../components/QuoteCardModal';
 import { useAppState } from '../services/appState';
 import { useAudioEngine } from '../services/audioEngine';
 import { generateEpisodeChapters, generateEpisodeSummary } from '../services/byokAiClient';
@@ -61,6 +63,7 @@ export function EpisodeDetailView({
   const [chapters, setChapters] = useState<EpisodeChapter[]>(episode.chapters ?? []);
   const [aiBusy, setAiBusy] = useState(false);
   const [showExport, setShowExport] = useState(false);
+  const [showQuoteCard, setShowQuoteCard] = useState(false);
   const [detailError, setDetailError] = useState('');
   const abortRef = useRef<AbortController | null>(null);
 
@@ -202,14 +205,24 @@ export function EpisodeDetailView({
         >
           <ArrowLeft size={20} />
         </button>
-        <button
-          type="button"
-          className="btn-secondary"
-          onClick={() => setShowExport(true)}
-          data-testid="detail_export_btn"
-        >
-          <FileText size={16} /> Exportar
-        </button>
+        <div style={{ display: 'flex', gap: 8 }}>
+          <button
+            type="button"
+            className="btn-secondary"
+            onClick={() => setShowQuoteCard(true)}
+            data-testid="detail_quote_btn"
+          >
+            <Image size={16} /> Cartão
+          </button>
+          <button
+            type="button"
+            className="btn-secondary"
+            onClick={() => setShowExport(true)}
+            data-testid="detail_export_btn"
+          >
+            <FileText size={16} /> Exportar
+          </button>
+        </div>
       </div>
 
       {/* Square Artwork & Metadata */}
@@ -356,6 +369,14 @@ export function EpisodeDetailView({
           defaultOptions={state.defaultExportOptions}
           onClose={() => setShowExport(false)}
           onToast={showToast}
+        />
+      )}
+
+      {showQuoteCard && (
+        <QuoteCardModal
+          episode={episode}
+          timestampMs={isThisCurrent ? positionMs : state.episodeProgress[episode.id] ?? 0}
+          onClose={() => setShowQuoteCard(false)}
         />
       )}
     </div>
