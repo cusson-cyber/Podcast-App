@@ -28,6 +28,7 @@ interface NavShellProps {
   onApplyUpdate: () => void;
   hasPlayer: boolean;
   detailMode: boolean;
+  immersive?: boolean;
   inboxCount: number;
   rightPane?: ReactNode;
   children: ReactNode;
@@ -40,6 +41,7 @@ export function NavShell({
   onApplyUpdate,
   hasPlayer,
   detailMode,
+  immersive = false,
   inboxCount,
   rightPane,
   children,
@@ -162,7 +164,7 @@ export function NavShell({
 
       {/* Center Browsing / Detail Workspace Pane */}
       <main
-        className={`app-main${hasPlayer ? '' : ' no-player'}${detailMode ? ' detail-mode' : ''}`}
+        className={`app-main${hasPlayer ? '' : ' no-player'}${detailMode ? ' detail-mode' : ''}${immersive ? ' foryou-immersive' : ''}`}
       >
         {children}
       </main>

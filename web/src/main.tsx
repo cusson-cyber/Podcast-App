@@ -7,7 +7,7 @@ import './styles/components.css';
 import './styles/android-identity.css';
 import './styles/parity.css';
 import './styles/discover-parity.css';
-import './styles/foryou-snap.css';
+import './styles/foryou-immersive.css';
 
 if ('serviceWorker' in navigator && import.meta.env.PROD) {
   window.addEventListener('load', () => {

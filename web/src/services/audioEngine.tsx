@@ -79,6 +79,7 @@ export function AudioEngineProvider({
   const outroSkippedRef = useRef<boolean>(false);
   const resolveProfileRef = useRef(resolveChannelProfile);
   resolveProfileRef.current = resolveChannelProfile;
+  const playSeqRef = useRef(0);
 
   const [currentItem, setCurrentItem] = useState<PlayableItem | null>(null);
   const [isPlaying, setIsPlaying] = useState(false);
@@ -162,6 +163,7 @@ export function AudioEngineProvider({
     async (episode: PodcastEpisode, startMs = 0) => {
       const audio = audioRef.current;
       if (!audio) return;
+      const seq = ++playSeqRef.current;
       setErrorText(null);
       setIsBuffering(true);
       revokeBlobUrl();
@@ -184,6 +186,7 @@ export function AudioEngineProvider({
 
       try {
         const offlineBlob = await getAudioBlob(episode.id);
+        if (seq !== playSeqRef.current) return;
         if (offlineBlob) {
           const url = URL.createObjectURL(offlineBlob);
           blobUrlRef.current = url;
@@ -197,10 +200,16 @@ export function AudioEngineProvider({
         audio.playbackRate = effectiveSpeed;
         audio.currentTime = Math.max(0, effectiveStart / 1000);
         await audio.play();
+        if (seq !== playSeqRef.current) return;
         if (effects.enabled) ensureDsp();
       } catch (err) {
+        if (seq !== playSeqRef.current) return;
         setIsBuffering(false);
         setIsPlaying(false);
+        if (err instanceof DOMException && (err.name === 'NotAllowedError' || err.name === 'AbortError')) {
+          setErrorText(null);
+          return;
+        }
         setErrorText(
           err instanceof Error ? err.message : 'Não foi possível reproduzir este episódio.'
         );

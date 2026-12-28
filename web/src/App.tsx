@@ -24,8 +24,8 @@ const DiscoverView = lazy(() =>
 const EpisodeDetailView = lazy(() =>
   import('./views/EpisodeDetailView').then((m) => ({ default: m.EpisodeDetailView }))
 );
-const ForYouView = lazy(() =>
-  import('./views/ForYouView').then((m) => ({ default: m.ForYouView }))
+const ForYouTab = lazy(() =>
+  import('./tabs/ForYouTab').then((m) => ({ default: m.ForYouTab }))
 );
 const InboxView = lazy(() =>
   import('./views/InboxView').then((m) => ({ default: m.InboxView }))
@@ -100,6 +100,7 @@ function LydraShell({
     screen.name === 'radio_detail' ||
     screen.name === 'live_room' ||
     screen.name === 'smart_folder_detail';
+  const isForYouImmersive = screen.name === 'tab' && screen.tab === 'foryou';
 
   return (
     <>
@@ -113,6 +114,7 @@ function LydraShell({
         onApplyUpdate={onApplyUpdate}
         hasPlayer={Boolean(currentItem)}
         detailMode={detailMode}
+        immersive={isForYouImmersive}
         inboxCount={inboxCount}
         rightPane={
           <PlayerSurface
@@ -233,10 +235,9 @@ function LydraShell({
         ) : screen.tab === 'filters' ? (
           <FiltersView onOpenEpisode={openEpisode} />
         ) : screen.tab === 'foryou' ? (
-          <ForYouView
+          <ForYouTab
             onOpenEpisode={openEpisode}
             onOpenChannel={(channel) => setScreen({ name: 'channel_detail', channel })}
-            onOpenFullPlayer={() => setShowFullPlayer(true)}
             onOpenSettings={() => setScreen({ name: 'settings' })}
           />
         ) : (
@@ -245,12 +246,14 @@ function LydraShell({
         </Suspense>
       </NavShell>
 
-      <MiniPlayer
-        onOpenEpisode={openEpisode}
-        onOpenRadios={() => setScreen({ name: 'radios' })}
-        onOpenFullPlayer={() => setShowFullPlayer(true)}
-        onOpenQueue={() => setShowQueueSheet(true)}
-      />
+      {!isForYouImmersive && (
+        <MiniPlayer
+          onOpenEpisode={openEpisode}
+          onOpenRadios={() => setScreen({ name: 'radios' })}
+          onOpenFullPlayer={() => setShowFullPlayer(true)}
+          onOpenQueue={() => setShowQueueSheet(true)}
+        />
+      )}
 
       <Suspense fallback={null}>
         {showFullPlayer && (
