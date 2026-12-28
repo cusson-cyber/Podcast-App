@@ -23,9 +23,9 @@ import {
 } from 'lucide-react';
 import { useAppState } from '../services/appState';
 import { useAudioEngine } from '../services/audioEngine';
-import { formatDurationMs } from '../services/rssAndProxy';
 import type { PlayerToolbarAction, PodcastEpisode } from '../types/models';
 import { PlayerInlineTools, type InlinePlayerPanel } from './PlayerInlineTools';
+import { CustomPlayerScrubber, LiveWaveformBars } from './PlayerScrubberAndWave';
 import { AudioEffectsSheet, CarModeOverlay, SleepTimerSheet } from './PlayerSheets';
 import { QuoteCardModal } from './QuoteCardModal';
 
@@ -57,6 +57,7 @@ export function PlayerSurface({
     seekToMs,
     seekByMs,
     setPlaybackSpeed,
+    getSignalLevel,
   } = useAudioEngine();
 
   const [inlinePanel, setInlinePanel] = useState<InlinePlayerPanel>('none');
@@ -376,12 +377,7 @@ export function PlayerSurface({
               }}
             />
             <span className="player-art-badge">{badgeLabel}</span>
-            <div className={`waveform-bars${isPlaying ? ' active' : ''}`} aria-hidden="true">
-              <span className="waveform-bar" />
-              <span className="waveform-bar" />
-              <span className="waveform-bar" />
-              <span className="waveform-bar" />
-            </div>
+            <LiveWaveformBars isPlaying={isPlaying} getSignalLevel={getSignalLevel} />
           </div>
 
           <div style={{ maxWidth: '100%' }}>
@@ -409,21 +405,12 @@ export function PlayerSurface({
               </div>
             </div>
           ) : (
-            <div style={{ display: 'grid', gap: 4 }}>
-              <input
-                type="range"
-                min={0}
-                max={maxMs}
-                value={Math.min(maxMs, positionMs)}
-                onChange={(e) => seekToMs(Number(e.target.value))}
-                aria-label="Posição de reprodução"
-                style={{ width: '100%', accentColor: 'var(--primary)' }}
-              />
-              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11.5, color: 'var(--text-secondary)' }} className="tabular">
-                <span>{formatDurationMs(positionMs)}</span>
-                <span>-{formatDurationMs(Math.max(0, maxMs - positionMs))}</span>
-              </div>
-            </div>
+            <CustomPlayerScrubber
+              positionMs={positionMs}
+              maxMs={maxMs}
+              chapters={ep?.chapters}
+              onSeekMs={seekToMs}
+            />
           )}
         </div>
 

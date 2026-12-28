@@ -91,6 +91,7 @@ export function PlayerInlineTools({
   const [busy, setBusy] = useState(false);
   const [newPlaylistName, setNewPlaylistName] = useState('');
   const [dragQueueIdx, setDragQueueIdx] = useState<number | null>(null);
+  const [dragToolIdx, setDragToolIdx] = useState<number | null>(null);
   const abortRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
@@ -122,6 +123,15 @@ export function PlayerInlineTools({
     if (target < 0 || target >= next.length) return;
     const [moved] = next.splice(idx, 1);
     next.splice(target, 0, moved);
+    setToolbarActions(next);
+  };
+
+  const moveToolbarItemTo = (fromIdx: number, toIdx: number) => {
+    if (fromIdx === toIdx) return;
+    const next = state.toolbarActions.slice();
+    if (fromIdx < 0 || fromIdx >= next.length || toIdx < 0 || toIdx >= next.length) return;
+    const [moved] = next.splice(fromIdx, 1);
+    next.splice(toIdx, 0, moved);
     setToolbarActions(next);
   };
 
@@ -421,16 +431,29 @@ export function PlayerInlineTools({
           {state.toolbarActions.map((act, idx) => (
             <div
               key={act}
+              draggable
+              onDragStart={() => setDragToolIdx(idx)}
+              onDragOver={(e) => e.preventDefault()}
+              onDrop={() => {
+                if (dragToolIdx !== null) moveToolbarItemTo(dragToolIdx, idx);
+                setDragToolIdx(null);
+              }}
+              onDragEnd={() => setDragToolIdx(null)}
               style={{
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'space-between',
                 padding: '4px 8px',
                 borderRadius: 10,
-                border: '0.75px solid var(--outline-hairline)',
+                border: `0.75px solid ${dragToolIdx === idx ? 'var(--primary)' : 'var(--outline-hairline)'}`,
+                opacity: dragToolIdx === idx ? 0.6 : 1,
+                cursor: 'grab',
               }}
             >
-              <span style={{ fontSize: 12.5, fontWeight: 700 }}>{ACTION_LABELS[act]}</span>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <GripVertical size={15} color="var(--text-secondary)" />
+                <span style={{ fontSize: 12.5, fontWeight: 700 }}>{ACTION_LABELS[act]}</span>
+              </div>
               <div style={{ display: 'flex' }}>
                 <button type="button" className="touch-target" disabled={idx === 0} onClick={() => moveToolbarItem(idx, -1)} aria-label="Mover para a esquerda">
                   <ArrowLeft size={15} />

@@ -185,7 +185,6 @@ function LydraShell({
         ) : screen.tab === 'discover' ? (
           <DiscoverView
             onOpenChannel={(channel) => setScreen({ name: 'channel_detail', channel })}
-            onOpenAiHub={() => setScreen({ name: 'ai_insights' })}
           />
         ) : screen.tab === 'filters' ? (
           <FiltersView onOpenEpisode={openEpisode} />

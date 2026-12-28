@@ -1,142 +1,190 @@
-import { useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
-  Check,
-  ClipboardPaste,
-  LayoutGrid,
-  List,
-  Play,
-  Plus,
-  Rss,
-  Search,
-  Sparkles,
-  X,
-} from 'lucide-react';
+  AllCategoriesSheet,
+  CuratedPodcastCard,
+  DiscoverCategoryStrip,
+  DiscoverListRow,
+  ManualRssModal,
+} from '../components/DiscoverCatalogSections';
+import { DiscoverTopBar } from '../components/DiscoverTopBar';
 import { useAppState } from '../services/appState';
 import { useAudioEngine } from '../services/audioEngine';
 import { searchApplePodcasts } from '../services/itunesSearchService';
-import { fetchAndParseRss, isSafeHttpUrl, type ParsedFeedResult } from '../services/rssAndProxy';
+import {
+  buildFallbackCatalog,
+  fetchLydraSheetCatalog,
+  normalizeFeedUrlKey,
+  readCachedSheetCatalog,
+  type SheetCatalog,
+} from '../services/lydraSheetService';
+import { fetchAndParseRss, isSafeHttpUrl } from '../services/rssAndProxy';
 import type { PodcastChannel } from '../types/models';
-
-const DISCOVER_CATEGORIES = [
-  'Todos',
-  'Tecnologia',
-  'Notícias',
-  'Negócios',
-  'Cultura',
-  'Ciência',
-  'Saúde',
-  'História',
-  'Sociedade',
-];
 
 interface DiscoverViewProps {
   onOpenChannel: (channel: PodcastChannel) => void;
-  onOpenAiHub: () => void;
 }
 
-export function DiscoverView({ onOpenChannel, onOpenAiHub }: DiscoverViewProps) {
-  const { allChannels, state, toggleSubscribeChannel, importRssFeed, mergeEpisodes, showToast } =
-    useAppState();
+export function DiscoverView({ onOpenChannel }: DiscoverViewProps) {
+  const { state, toggleSubscribeChannel, importRssFeed, mergeEpisodes, showToast } = useAppState();
   const { playEpisode } = useAudioEngine();
 
-  const [showSearchBar, setShowSearchBar] = useState(false);
+  const [catalog, setCatalog] = useState<SheetCatalog>(
+    () => readCachedSheetCatalog() ?? buildFallbackCatalog()
+  );
+  const [refreshing, setRefreshing] = useState(false);
+
+  const [isSearchExpanded, setIsSearchExpanded] = useState(false);
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
   const [query, setQuery] = useState('');
   const [country, setCountry] = useState('PT');
   const [selectedCat, setSelectedCat] = useState('Todos');
-  const [loading, setLoading] = useState(false);
+  const [showAllCats, setShowAllCats] = useState(false);
+
+  const [appleResults, setAppleResults] = useState<PodcastChannel[]>([]);
+  const [isAppleSearching, setIsAppleSearching] = useState(false);
+  const [directRssChannel, setDirectRssChannel] = useState<PodcastChannel | null>(null);
+  const [isRssLoading, setIsRssLoading] = useState(false);
+  const [rssSearchError, setRssSearchError] = useState('');
   const [previewingId, setPreviewingId] = useState<string | null>(null);
-  const [results, setResults] = useState<PodcastChannel[]>([]);
-  const [searched, setSearched] = useState(false);
 
   const [showRssModal, setShowRssModal] = useState(false);
-  const [rssInput, setRssInput] = useState('');
-  const [rssValidating, setRssValidating] = useState(false);
-  const [rssError, setRssError] = useState('');
-  const [rssPreview, setRssPreview] = useState<ParsedFeedResult | null>(null);
 
-  const runSearch = async (term: string, cc = country) => {
-    const q = term.trim();
-    if (!q) return;
-    setLoading(true);
-    setSearched(true);
+  const syncSpreadsheet = async (force = false) => {
+    setRefreshing(true);
     try {
-      const list = await searchApplePodcasts(q, cc, 24);
-      setResults(list);
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Falha na pesquisa global.');
+      const next = await fetchLydraSheetCatalog(force);
+      setCatalog(next);
+      if (force) {
+        showToast(
+          next.fromFallback
+            ? 'Catálogo local atualizado.'
+            : `Planilha sincronizada (${next.allChannels.length} podcasts).`
+        );
+      }
     } finally {
-      setLoading(false);
+      setRefreshing(false);
     }
   };
 
-  const handlePasteRssFromClipboard = async () => {
+  useEffect(() => {
+    syncSpreadsheet(false);
+  }, []);
+
+  const subscribedKeys = useMemo(() => {
+    const keys = new Set<string>();
+    state.subscribedChannels.forEach((c) => {
+      keys.add(c.id);
+      const norm = normalizeFeedUrlKey(c.feedUrl);
+      if (norm) keys.add(norm);
+    });
+    return keys;
+  }, [state.subscribedChannels]);
+
+  const isSub = (ch: PodcastChannel) =>
+    subscribedKeys.has(ch.id) || subscribedKeys.has(normalizeFeedUrlKey(ch.feedUrl));
+
+  useEffect(() => {
+    const trimmed = query.trim();
+    if (!trimmed) {
+      setAppleResults([]);
+      setIsAppleSearching(false);
+      setDirectRssChannel(null);
+      setRssSearchError('');
+      setIsRssLoading(false);
+      return;
+    }
+
+    if (isSafeHttpUrl(trimmed)) {
+      setIsRssLoading(true);
+      setRssSearchError('');
+      const timer = window.setTimeout(async () => {
+        try {
+          const parsed = await fetchAndParseRss(trimmed, { forceRefresh: true });
+          mergeEpisodes(parsed.episodes);
+          setDirectRssChannel(parsed.channel);
+        } catch (err) {
+          setDirectRssChannel(null);
+          setRssSearchError(err instanceof Error ? err.message : 'Feed RSS inválido.');
+        } finally {
+          setIsRssLoading(false);
+        }
+      }, 360);
+      return () => window.clearTimeout(timer);
+    }
+
+    setDirectRssChannel(null);
+    setRssSearchError('');
+    if (trimmed.length < 2) {
+      setAppleResults([]);
+      setIsAppleSearching(false);
+      return;
+    }
+
+    const timer = window.setTimeout(async () => {
+      setIsAppleSearching(true);
+      try {
+        const list = await searchApplePodcasts(trimmed, country, 24);
+        setAppleResults(list);
+      } catch {
+        setAppleResults([]);
+      } finally {
+        setIsAppleSearching(false);
+      }
+    }, 420);
+    return () => window.clearTimeout(timer);
+  }, [country, mergeEpisodes, query]);
+
+  const localMatches = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (q.length < 2 || isSafeHttpUrl(q)) return [];
+    return catalog.allChannels.filter(
+      (ch) =>
+        ch.title.toLowerCase().includes(q) ||
+        ch.author.toLowerCase().includes(q) ||
+        ch.category.toLowerCase().includes(q)
+    );
+  }, [catalog.allChannels, query]);
+
+  const handlePasteRssClick = async () => {
     try {
       const clip = (await navigator.clipboard.readText()).trim();
-      if (!clip || !isSafeHttpUrl(clip)) {
-        showToast('Nenhum URL RSS válido encontrado na área de transferência.');
-        setShowRssModal(true);
+      if (isSafeHttpUrl(clip)) {
+        setIsSearchExpanded(true);
+        setQuery(clip);
         return;
       }
-      setRssInput(clip);
-      setShowRssModal(true);
-      setRssValidating(true);
-      setRssError('');
-      const parsed = await fetchAndParseRss(clip, { forceRefresh: true });
-      setRssPreview(parsed);
     } catch {
-      showToast('Cole o URL RSS manualmente no campo.');
-      setShowRssModal(true);
-    } finally {
-      setRssValidating(false);
+      // Clipboard blocked; fallback to RSS input modal
     }
+    setShowRssModal(true);
   };
 
-  const handleCategoryClick = (cat: string) => {
-    setSelectedCat(cat);
-    if (cat === 'Todos') {
-      setSearched(false);
-      setResults([]);
-    } else {
-      setQuery(cat);
-      runSearch(cat);
-    }
-  };
-
-  const filteredCurated = useMemo(() => {
-    if (selectedCat === 'Todos') return allChannels;
-    return allChannels.filter((c) => c.category.toLowerCase().includes(selectedCat.toLowerCase()));
-  }, [allChannels, selectedCat]);
-
-  const handleSubscribe = async (ch: PodcastChannel) => {
+  const handleToggleSub = async (ch: PodcastChannel) => {
     toggleSubscribeChannel(ch);
     try {
       await importRssFeed(ch.feedUrl, ch.country, ch.category);
     } catch {
-      // Keep subscription even if RSS preview fails transiently.
+      // Keep local subscription even if CORS blocks metadata enrichment
     }
   };
 
   const handleInstantPreview = async (ch: PodcastChannel) => {
-    const cachedEp = state.episodes.find(
-      (ep) => ep.channelId === ch.id || ep.feedUrl === ch.feedUrl
-    );
+    const cachedEp = state.episodes.find((ep) => ep.channelId === ch.id || ep.feedUrl === ch.feedUrl);
     if (cachedEp) {
-      playEpisode(cachedEp, state.episodeProgress[cachedEp.id] ?? 0);
+      playEpisode(cachedEp, state.episodeProgress[cachedEp.id] ?? 0).catch(() =>
+        showToast('Áudio indisponível neste browser.')
+      );
       return;
     }
     setPreviewingId(ch.id);
     try {
-      const parsed = await fetchAndParseRss(ch.feedUrl, {
-        country: ch.country,
-        category: ch.category,
-      });
+      const parsed = await fetchAndParseRss(ch.feedUrl, { country: ch.country, category: ch.category });
       if (parsed.episodes.length === 0) {
         showToast('Este feed não tem episódios reproduzíveis.');
         return;
       }
       mergeEpisodes(parsed.episodes);
-      playEpisode(parsed.episodes[0], 0);
+      playEpisode(parsed.episodes[0], 0).catch(() => showToast('Áudio indisponível neste browser.'));
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Pré-escuta indisponível.');
     } finally {
@@ -144,309 +192,196 @@ export function DiscoverView({ onOpenChannel, onOpenAiHub }: DiscoverViewProps) 
     }
   };
 
-  const handleValidateRss = async (e: FormEvent) => {
-    e.preventDefault();
-    if (!rssInput.trim()) return;
-    setRssValidating(true);
-    setRssError('');
-    setRssPreview(null);
-    try {
-      const parsed = await fetchAndParseRss(rssInput.trim(), { forceRefresh: true });
-      setRssPreview(parsed);
-    } catch (err) {
-      setRssError(err instanceof Error ? err.message : 'Feed RSS inválido.');
-    } finally {
-      setRssValidating(false);
-    }
-  };
-
-  const renderChannelItem = (ch: PodcastChannel) => {
-    const sub = state.subscribedChannels.some((s) => s.feedUrl === ch.feedUrl || s.id === ch.id);
-    const previewing = previewingId === ch.id;
-
-    if (viewMode === 'list') {
-      return (
-        <article
-          key={ch.id}
-          className="radio-list-row"
-          style={{ cursor: 'pointer' }}
-          onClick={() => onOpenChannel(ch)}
-        >
-          <img
-            src={ch.imageUrl || '/lydracast-icon.jpg'}
-            alt={ch.title}
-            className="radio-list-art"
-            onError={(e) => {
-              e.currentTarget.src = '/lydracast-icon.jpg';
-            }}
-          />
-          <div style={{ flex: 1, minWidth: 0 }}>
-            <div style={{ fontSize: 14, fontWeight: 700 }} className="truncate-1">{ch.title}</div>
-            <div style={{ fontSize: 12, color: 'var(--text-secondary)' }} className="truncate-1">
-              {ch.category} · {ch.country}
-            </div>
-          </div>
-          <div style={{ display: 'flex', gap: 6 }} onClick={(e) => e.stopPropagation()}>
-            <button type="button" className="touch-target" disabled={previewing} onClick={() => handleInstantPreview(ch)} aria-label={`Pré-ouvir ${ch.title}`}>
-              <Play size={16} />
-            </button>
-            <button
-              type="button"
-              className={sub ? 'btn-secondary' : 'btn-primary'}
-              style={{ minHeight: 38, fontSize: 12, padding: '0 10px' }}
-              onClick={() => handleSubscribe(ch)}
-            >
-              {sub ? <><Check size={14} /> Seguir</> : <><Plus size={14} /> Seguir</>}
-            </button>
-          </div>
-        </article>
-      );
-    }
-
-    return (
-      <article
-        key={ch.id}
-        className="radio-card card-interactive"
-        style={{ cursor: 'pointer' }}
-        onClick={() => onOpenChannel(ch)}
-      >
-        <img
-          src={ch.imageUrl || '/lydracast-icon.jpg'}
-          alt={ch.title}
-          className="radio-card-art"
-          onError={(e) => {
-            e.currentTarget.src = '/lydracast-icon.jpg';
-          }}
-        />
-        <div style={{ fontSize: 13, fontWeight: 700 }} className="truncate-1">{ch.title}</div>
-        <div style={{ fontSize: 11, color: 'var(--text-secondary)' }} className="truncate-1">
-          {ch.category} · {ch.country}
-        </div>
-        <div style={{ display: 'flex', gap: 6 }} onClick={(e) => e.stopPropagation()}>
-          <button
-            type="button"
-            className="btn-secondary"
-            style={{ minHeight: 40, padding: '0 10px' }}
-            disabled={previewing}
-            aria-label={`Pré-ouvir ${ch.title}`}
-            onClick={() => handleInstantPreview(ch)}
-          >
-            <Play size={14} />
-          </button>
-          <button
-            type="button"
-            className={sub ? 'btn-secondary' : 'btn-primary'}
-            style={{ flex: 1, minHeight: 40, fontSize: 12, padding: '0 10px' }}
-            onClick={() => handleSubscribe(ch)}
-          >
-            {sub ? <><Check size={14} /> Seguir</> : <><Plus size={14} /> Seguir</>}
-          </button>
-        </div>
-      </article>
+  const filterCat = (list: PodcastChannel[]) => {
+    if (selectedCat === 'Todos') return list;
+    const cat = selectedCat.toLowerCase();
+    return list.filter(
+      (c) => c.category.toLowerCase().includes(cat) || cat.includes(c.category.toLowerCase())
     );
   };
 
+  const curadoriaSection =
+    selectedCat === 'Todos'
+      ? catalog.curadoria
+      : catalog.allChannels.filter((c) => c.category.toLowerCase() === selectedCat.toLowerCase());
+  const destaquesLocaisSection = filterCat(catalog.destaquesLocais);
+  const trendingSection = filterCat(catalog.topCharts).slice(0, 5);
+  const recommendedSection = filterCat(catalog.allChannels).filter((c) => !isSub(c)).slice(0, 10);
+  const destaquesSection = filterCat(catalog.destaques);
+  const novosSection = filterCat(catalog.novosNotaveis);
+  const topChartsSection = filterCat(catalog.topCharts);
+
+  const renderHorizontalSection = (title: string, list: PodcastChannel[]) => {
+    if (list.length === 0) return null;
+    return (
+      <section>
+        <h2 className="discover-section-title">{title}</h2>
+        <div className="discover-h-row">
+          {list.map((ch) => (
+            <CuratedPodcastCard
+              key={`${title}_${ch.feedUrl}`}
+              channel={ch}
+              isSubscribed={isSub(ch)}
+              onOpen={onOpenChannel}
+              onToggleSubscribe={handleToggleSub}
+            />
+          ))}
+        </div>
+      </section>
+    );
+  };
+
+  const renderGridOrListSection = (title: string, list: PodcastChannel[]) => {
+    if (list.length === 0) return null;
+    return (
+      <section>
+        <h2 className="discover-section-title">{title}</h2>
+        {viewMode === 'grid' ? (
+          <div className="discover-grid-cards">
+            {list.map((ch) => (
+              <CuratedPodcastCard
+                key={`${title}_${ch.feedUrl}`}
+                channel={ch}
+                isSubscribed={isSub(ch)}
+                fillWidth
+                onOpen={onOpenChannel}
+                onToggleSubscribe={handleToggleSub}
+              />
+            ))}
+          </div>
+        ) : (
+          <div className="radio-list">
+            {list.map((ch) => (
+              <DiscoverListRow
+                key={`${title}_${ch.feedUrl}`}
+                channel={ch}
+                isSubscribed={isSub(ch)}
+                previewing={previewingId === ch.id}
+                onOpen={onOpenChannel}
+                onPreview={handleInstantPreview}
+                onToggleSubscribe={handleToggleSub}
+              />
+            ))}
+          </div>
+        )}
+      </section>
+    );
+  };
+
+  const isQueryActive = query.trim().length > 0;
+
   return (
     <div>
-      {/* Android Minimal Discover TopBar */}
-      <header className="page-header" style={{ marginBottom: 10 }}>
-        <div>
-          <h1 className="page-title" style={{ letterSpacing: '-0.03em' }}>Descobrir</h1>
-          <p className="page-subtitle" style={{ fontSize: 12 }}>
-            Apple Podcasts, catálogo curado e RSS
-          </p>
-        </div>
-        <div style={{ display: 'flex', alignItems: 'center' }}>
-          <button
-            type="button"
-            className={`android-icon-btn${showSearchBar ? ' active' : ''}`}
-            onClick={() => setShowSearchBar((v) => !v)}
-            aria-label="Alternar pesquisa"
-            data-testid="discover_toggle_search_btn"
-          >
-            <span className="android-icon-btn-box circular">
-              <Search size={18} />
-            </span>
-          </button>
-          <button
-            type="button"
-            className="android-icon-btn"
-            onClick={() => setShowRssModal(true)}
-            aria-label="Adicionar link RSS"
-            data-testid="discover_add_rss_btn"
-          >
-            <span className="android-icon-btn-box">
-              <Rss size={18} />
-            </span>
-          </button>
-          <button
-            type="button"
-            className="android-icon-btn"
-            onClick={() => setViewMode((m) => (m === 'grid' ? 'list' : 'grid'))}
-            aria-label="Alternar grelha e lista"
-          >
-            <span className="android-icon-btn-box">
-              {viewMode === 'grid' ? <List size={18} /> : <LayoutGrid size={18} />}
-            </span>
-          </button>
-          <button
-            type="button"
-            className="android-icon-btn"
-            onClick={onOpenAiHub}
-            aria-label="Hub de IA"
-          >
-            <span className="android-icon-btn-box">
-              <Sparkles size={18} color="var(--ai)" />
-            </span>
-          </button>
-        </div>
-      </header>
+      <DiscoverTopBar
+        isSearchExpanded={isSearchExpanded}
+        query={query}
+        country={country}
+        viewMode={viewMode}
+        refreshing={refreshing}
+        onExpandSearch={() => setIsSearchExpanded(true)}
+        onCloseSearch={() => {
+          setIsSearchExpanded(false);
+          setQuery('');
+        }}
+        onQueryChange={setQuery}
+        onCountryChange={setCountry}
+        onToggleViewMode={() => setViewMode((m) => (m === 'grid' ? 'list' : 'grid'))}
+        onRefresh={() => syncSpreadsheet(true)}
+        onOpenRssModal={() => setShowRssModal(true)}
+        onPasteRssClick={handlePasteRssClick}
+      />
 
-      {/* Expandable Search & RSS Assist Bar */}
-      {showSearchBar && (
-        <div className="card" style={{ display: 'grid', gap: 10, marginBottom: 12 }}>
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              runSearch(query);
-            }}
-            style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}
-          >
-            <input
-              autoFocus
-              className="input-field"
-              style={{ flex: 1, minWidth: 180 }}
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="Pesquisar podcasts, temas ou emissores..."
-              data-testid="discover_search_input"
-            />
-            <select
-              className="select-field"
-              style={{ width: 112 }}
-              value={country}
-              onChange={(e) => setCountry(e.target.value)}
-              aria-label="País da pesquisa"
-            >
-              <option value="PT">Portugal</option>
-              <option value="AO">Angola</option>
-              <option value="BR">Brasil</option>
-              <option value="US">Global</option>
-            </select>
-            <button type="submit" className="btn-primary" disabled={loading} data-testid="discover_search_btn">
-              <Search size={17} /> {loading ? '...' : 'Ir'}
-            </button>
-          </form>
-
-          <div className="chip-row">
-            <button type="button" className="quick-chip coral" onClick={handlePasteRssFromClipboard}>
-              <ClipboardPaste size={14} color="var(--primary)" /> Colar link RSS
-            </button>
-            <button type="button" className="quick-chip" onClick={() => setShowRssModal(true)}>
-              <Rss size={14} /> Inserir URL RSS
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* Category Chips */}
-      <div className="chip-row" style={{ marginBottom: 14 }}>
-        {DISCOVER_CATEGORIES.map((cat) => (
-          <button
-            key={cat}
-            type="button"
-            className={`chip${selectedCat === cat ? ' selected' : ''}`}
-            onClick={() => handleCategoryClick(cat)}
-          >
-            {cat}
-          </button>
-        ))}
-      </div>
-
-      {searched && (
-        <>
-          <div className="section-label">Resultados ({results.length})</div>
-          {results.length === 0 && !loading ? (
-            <div className="card" style={{ padding: 20, textAlign: 'center', color: 'var(--text-secondary)', fontSize: 13 }}>
-              Nenhum podcast encontrado para &ldquo;{query}&rdquo;.
-            </div>
-          ) : (
-            <div className={viewMode === 'grid' ? 'radio-grid' : 'radio-list'} style={{ marginBottom: 20 }}>
-              {results.map(renderChannelItem)}
+      {isQueryActive ? (
+        <div style={{ display: 'grid', gap: 12 }}>
+          {isRssLoading && <div className="card">A validar feed RSS direto...</div>}
+          {rssSearchError && <div className="card" style={{ color: 'var(--live-red)' }}>{rssSearchError}</div>}
+          {directRssChannel && (
+            <div>
+              <h2 className="discover-section-title">Feed RSS Direto</h2>
+              <DiscoverListRow
+                channel={directRssChannel}
+                isSubscribed={isSub(directRssChannel)}
+                previewing={previewingId === directRssChannel.id}
+                onOpen={onOpenChannel}
+                onPreview={handleInstantPreview}
+                onToggleSubscribe={handleToggleSub}
+              />
             </div>
           )}
+          {localMatches.length > 0 && renderGridOrListSection(`No catálogo (${localMatches.length})`, localMatches)}
+          {isAppleSearching && <div className="card">A pesquisar no diretório Apple Podcasts...</div>}
+          {appleResults.length > 0 && renderGridOrListSection(`Apple Podcasts (${appleResults.length})`, appleResults)}
+          {!isRssLoading && !isAppleSearching && !directRssChannel && localMatches.length === 0 && appleResults.length === 0 && !rssSearchError && (
+            <div className="card" style={{ textAlign: 'center', padding: 24, color: 'var(--text-secondary)', fontSize: 13 }}>
+              {query.trim().length < 2
+                ? 'Digite pelo menos 2 caracteres para pesquisar no diretório Apple.'
+                : `Nenhum podcast encontrado para "${query.trim()}".`}
+            </div>
+          )}
+        </div>
+      ) : (
+        <>
+          <DiscoverCategoryStrip
+            categories={catalog.categories}
+            selectedCategory={selectedCat}
+            onSelect={setSelectedCat}
+            onShowAll={() => setShowAllCats(true)}
+          />
+
+          {renderHorizontalSection(
+            selectedCat === 'Todos' ? 'Curadoria em Destaque' : `Curadoria para ${selectedCat}`,
+            curadoriaSection
+          )}
+          {renderHorizontalSection('Destaques Locais', destaquesLocaisSection)}
+
+          {trendingSection.length > 0 && (
+            <section>
+              <h2 className="discover-section-title">Trending agora</h2>
+              {trendingSection.map((ch, idx) => (
+                <div key={`trend_${ch.feedUrl}`} className="discover-trending-row">
+                  <span className="discover-rank-num tabular">#{idx + 1}</span>
+                  <DiscoverListRow
+                    channel={ch}
+                    isSubscribed={isSub(ch)}
+                    previewing={previewingId === ch.id}
+                    onOpen={onOpenChannel}
+                    onPreview={handleInstantPreview}
+                    onToggleSubscribe={handleToggleSub}
+                  />
+                </div>
+              ))}
+            </section>
+          )}
+
+          {renderHorizontalSection('Poderá Gostar', recommendedSection)}
+          {renderGridOrListSection('Destaques', destaquesSection)}
+          {renderGridOrListSection('Novos e Notáveis', novosSection)}
+          {renderGridOrListSection('Top Charts', topChartsSection)}
         </>
       )}
 
-      <div className="section-label">Catálogo curado ({filteredCurated.length})</div>
-      <div className={viewMode === 'grid' ? 'radio-grid' : 'radio-list'}>
-        {filteredCurated.map(renderChannelItem)}
-      </div>
+      {showAllCats && (
+        <AllCategoriesSheet
+          categories={catalog.categories}
+          selectedCategory={selectedCat}
+          onSelect={setSelectedCat}
+          onClose={() => setShowAllCats(false)}
+        />
+      )}
 
-      {/* Manual RSS Add Modal */}
       {showRssModal && (
-        <div className="modal-backdrop" onClick={() => setShowRssModal(false)}>
-          <div className="modal-sheet" role="dialog" aria-modal="true" aria-label="Adicionar feed RSS" onClick={(e) => e.stopPropagation()}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
-              <h2 className="section-title">Adicionar Feed RSS</h2>
-              <button type="button" className="touch-target" onClick={() => setShowRssModal(false)} aria-label="Fechar">
-                <X size={20} />
-              </button>
-            </div>
-            <form onSubmit={handleValidateRss} style={{ display: 'grid', gap: 10 }}>
-              <input
-                className="input-field"
-                type="url"
-                value={rssInput}
-                onChange={(e) => setRssInput(e.target.value)}
-                placeholder="https://exemplo.com/feed.xml"
-                required
-              />
-              <button type="submit" className="btn-primary" disabled={rssValidating}>
-                {rssValidating ? 'A validar...' : 'Validar e pré-visualizar'}
-              </button>
-            </form>
-            {rssError && <div style={{ marginTop: 10, fontSize: 12, color: 'var(--live-red)' }}>{rssError}</div>}
-            {rssPreview && (
-              <div className="card" style={{ marginTop: 14, display: 'grid', gap: 10 }}>
-                <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
-                  <img
-                    src={rssPreview.channel.imageUrl || '/lydracast-icon.jpg'}
-                    alt={rssPreview.channel.title}
-                    style={{ width: 52, height: 52, borderRadius: 10, objectFit: 'cover' }}
-                  />
-                  <div style={{ flex: 1, minWidth: 0 }}>
-                    <div style={{ fontSize: 14, fontWeight: 800 }} className="truncate-1">{rssPreview.channel.title}</div>
-                    <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
-                      {rssPreview.episodes.length} episódio(s) encontrados
-                    </div>
-                  </div>
-                </div>
-                <div style={{ display: 'flex', gap: 8 }}>
-                  {rssPreview.episodes[0] && (
-                    <button type="button" className="btn-secondary" onClick={() => playEpisode(rssPreview.episodes[0], 0)}>
-                      <Play size={15} /> Pré-ouvir
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    className="btn-primary"
-                    style={{ flex: 1 }}
-                    onClick={() => {
-                      mergeEpisodes(rssPreview.episodes);
-                      toggleSubscribeChannel(rssPreview.channel);
-                      setShowRssModal(false);
-                      setRssInput('');
-                      setRssPreview(null);
-                    }}
-                  >
-                    <Plus size={16} /> Subscrever canal
-                  </button>
-                </div>
-              </div>
-            )}
-          </div>
-        </div>
+        <ManualRssModal
+          onClose={() => setShowRssModal(false)}
+          onPlayPreview={(parsed) => {
+            mergeEpisodes(parsed.episodes);
+            if (parsed.episodes[0]) playEpisode(parsed.episodes[0], 0);
+          }}
+          onSubscribe={(parsed) => {
+            mergeEpisodes(parsed.episodes);
+            toggleSubscribeChannel(parsed.channel);
+            setShowRssModal(false);
+          }}
+        />
       )}
     </div>
   );
