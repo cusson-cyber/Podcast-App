@@ -36,7 +36,10 @@ class DiscoverViewModel(application: Application) : AndroidViewModel(application
 
     private val curatedFirestoreRepo = CuratedFeedsFirestoreRepository.getInstance(application)
     private val selectedDiscoveryRegion: StateFlow<DiscoveryRegion> = DiscoveryRegionPrefs.regionFlow
+    private val selectedCategoryMode: StateFlow<DiscoveryCategoryMode> = DiscoveryCategoryPrefsStore.modeFlow
+    private val selectedCategoryKeys: StateFlow<Set<String>> = DiscoveryCategoryPrefsStore.selectedKeysFlow
     private val _firestoreRegionChannels = MutableStateFlow<List<PodcastChannel>>(emptyList())
+    private val _firestoreRegionItems = MutableStateFlow<List<com.example.data.model.CuratedFeedItem>>(emptyList())
 
     private val exceptionHandler = CoroutineExceptionHandler { _, throwable ->
         Log.e("DiscoverViewModel", "Coroutine exception caught: ${throwable.localizedMessage}", throwable)
@@ -47,9 +50,10 @@ class DiscoverViewModel(application: Application) : AndroidViewModel(application
     init {
         com.example.core.worker.CuratedFeedSyncWorker.enqueue(application)
         val initialRegion = DiscoveryRegionPrefs.get(application)
-        _firestoreRegionChannels.value = curatedFirestoreRepo.getCached(initialRegion).map {
-            CuratedFeedsFirestoreRepository.toPodcastChannel(it)
-        }
+        DiscoveryCategoryPrefsStore.getMode(application)
+        val cachedItems = curatedFirestoreRepo.getCached(initialRegion)
+        _firestoreRegionItems.value = cachedItems
+        _firestoreRegionChannels.value = cachedItems.map { CuratedFeedsFirestoreRepository.toPodcastChannel(it) }
         refreshFirestoreRegionFeeds(initialRegion, forceRefresh = false)
         refreshData(forceRefresh = false)
     }
@@ -58,6 +62,7 @@ class DiscoverViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch(Dispatchers.IO + exceptionHandler) {
             val items = curatedFirestoreRepo.fetchByRegion(region, forceRefresh = forceRefresh)
             if (DiscoveryRegionPrefs.get(getApplication()) == region) {
+                _firestoreRegionItems.value = items
                 _firestoreRegionChannels.value = items.map { CuratedFeedsFirestoreRepository.toPodcastChannel(it) }
             }
         }
@@ -290,8 +295,38 @@ class DiscoverViewModel(application: Application) : AndroidViewModel(application
         listOf(mergedAll, part1[1], part1[2], mergedCurated, part1[4]) + part2
     }
 
-    private val _filterAndRegion = combine(_filters, selectedDiscoveryRegion) { filters, region ->
-        filters to region
+    private val _categoryMeta = combine(lydraSheetRepository.sheetItems, _firestoreRegionItems) { sheet, fsItems ->
+        val allItems = fsItems + sheet
+        val feedMap = mutableMapOf<String, String>()
+        val optionsMap = linkedMapOf<String, String>()
+        allItems.forEach { item ->
+            val feedKey = AppleDirectorySearchDataSource.normalizeFeedUrlKey(item.rssUrl)
+            val catName = item.categoryName.trim()
+            val catKey = DiscoveryCategoryHelper.toCategoryKey(item.categoryKey.ifBlank { catName })
+            if (feedKey.isNotBlank() && catKey.isNotBlank()) feedMap.putIfAbsent(feedKey, catKey)
+            if (catName.isNotBlank() && !catName.equals("Todos", ignoreCase = true) && catKey.isNotBlank()) {
+                optionsMap.putIfAbsent(catKey, catName)
+            }
+        }
+        optionsMap.entries.map { it.key to it.value }.sortedBy { it.second.lowercase() } to feedMap
+    }
+
+    private data class DiscoverFilterBundle(
+        val filters: DiscoverFilters,
+        val region: DiscoveryRegion,
+        val mode: DiscoveryCategoryMode,
+        val keys: Set<String>,
+        val meta: Pair<List<Pair<String, String>>, Map<String, String>>
+    )
+
+    private val _filterAndRegion = combine(
+        _filters,
+        selectedDiscoveryRegion,
+        selectedCategoryMode,
+        selectedCategoryKeys,
+        _categoryMeta
+    ) { filters, region, mode, keys, meta ->
+        DiscoverFilterBundle(filters, region, mode, keys, meta)
     }
 
     val uiState: StateFlow<DiscoverUiState> = combine(
@@ -300,14 +335,18 @@ class DiscoverViewModel(application: Application) : AndroidViewModel(application
         _filterAndRegion,
         _categories,
         _subscribedIds
-    ) { content, status, filterAndRegion, categories, subscribedIds ->
+    ) { content, status, bundle, categories, subscribedIds ->
         buildDiscoverUiState(
             content = content,
             status = status,
-            filters = filterAndRegion.first,
+            filters = bundle.filters,
             categories = categories,
             subscribedIds = subscribedIds,
-            selectedDiscoveryRegion = filterAndRegion.second
+            selectedDiscoveryRegion = bundle.region,
+            categoryMode = bundle.mode,
+            selectedCategoryKeys = bundle.keys,
+            categoryOptions = bundle.meta.first,
+            feedCategoryKeyMap = bundle.meta.second
         )
     }.flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), DiscoverUiState.Loading)
@@ -351,12 +390,35 @@ class DiscoverViewModel(application: Application) : AndroidViewModel(application
             }
             is DiscoverUiIntent.FilterByCategory -> {
                 _filters.value = _filters.value.copy(category = intent.category)
+                if (selectedCategoryMode.value == DiscoveryCategoryMode.MULTI) {
+                    DiscoveryCategoryPrefsStore.set(getApplication(), DiscoveryCategoryMode.MIXED, emptySet())
+                    viewModelScope.launch(Dispatchers.IO + exceptionHandler) {
+                        CloudSyncRepository.getInstance(getApplication()).updateDiscoveryCategoryPrefs(DiscoveryCategoryMode.MIXED.value, emptySet())
+                    }
+                }
+            }
+            is DiscoverUiIntent.SetCategoryMode -> {
+                val keysToKeep = if (intent.mode == DiscoveryCategoryMode.MIXED) emptySet() else selectedCategoryKeys.value
+                _filters.value = _filters.value.copy(category = "Todos")
+                DiscoveryCategoryPrefsStore.set(getApplication(), intent.mode, keysToKeep)
+                viewModelScope.launch(Dispatchers.IO + exceptionHandler) {
+                    CloudSyncRepository.getInstance(getApplication()).updateDiscoveryCategoryPrefs(intent.mode.value, keysToKeep)
+                }
+            }
+            is DiscoverUiIntent.ApplySelectedCategoryKeys -> {
+                val cleanKeys = DiscoveryCategoryHelper.normalizeKeys(intent.keys)
+                val nextMode = if (cleanKeys.isNotEmpty()) DiscoveryCategoryMode.MULTI else DiscoveryCategoryMode.MIXED
+                _filters.value = _filters.value.copy(category = "Todos")
+                DiscoveryCategoryPrefsStore.set(getApplication(), nextMode, cleanKeys)
+                viewModelScope.launch(Dispatchers.IO + exceptionHandler) {
+                    CloudSyncRepository.getInstance(getApplication()).updateDiscoveryCategoryPrefs(nextMode.value, cleanKeys)
+                }
             }
             is DiscoverUiIntent.SelectDiscoveryRegion -> {
                 DiscoveryRegionPrefs.set(getApplication(), intent.region)
-                _firestoreRegionChannels.value = curatedFirestoreRepo.getCached(intent.region).map {
-                    CuratedFeedsFirestoreRepository.toPodcastChannel(it)
-                }
+                val cached = curatedFirestoreRepo.getCached(intent.region)
+                _firestoreRegionItems.value = cached
+                _firestoreRegionChannels.value = cached.map { CuratedFeedsFirestoreRepository.toPodcastChannel(it) }
                 refreshFirestoreRegionFeeds(intent.region, forceRefresh = false)
                 viewModelScope.launch(Dispatchers.IO + exceptionHandler) {
                     CloudSyncRepository.getInstance(getApplication()).updateDiscoveryRegion(intent.region.code)

@@ -18,13 +18,11 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -39,6 +37,7 @@ import com.example.data.api.AppleDirectorySearchDataSource
 import com.example.data.database.PodcastChannel
 import com.example.data.rss.OpmlManager
 import com.example.feature.discover.components.DiscoverContent
+import com.example.feature.discover.components.DiscoverTodosBottomSheet
 import com.example.feature.discover.components.DiscoveryRegionBottomSheet
 import com.example.feature.discover.components.DiscoverSearchResultsContent
 import com.example.feature.discover.components.EmptySearchState
@@ -46,7 +45,6 @@ import com.example.feature.discover.state.DiscoverUiIntent
 import com.example.feature.discover.state.DiscoverUiState
 import com.example.feature.discover.state.ViewMode
 import com.example.ui.components.ManualRssFeedDialog
-import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -61,13 +59,12 @@ fun DiscoverScreen(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
     var viewMode by remember { mutableStateOf(ViewMode.List) }
-    var showAllCategories by remember { mutableStateOf(false) }
+    var showTodosSheet by remember { mutableStateOf(false) }
+    var todosSheetStartMulti by remember { mutableStateOf(false) }
     var showRegionPicker by remember { mutableStateOf(false) }
     var showManualRssDialog by remember { mutableStateOf(false) }
     val selectedDiscoveryRegion = (uiState as? DiscoverUiState.Success)?.selectedDiscoveryRegion
         ?: DiscoveryRegionPrefs.get(context)
-    val sheetState = rememberModalBottomSheetState()
-    val scope = rememberCoroutineScope()
     var isSearchExpanded by rememberSaveable { mutableStateOf(searchQuery.isNotBlank()) }
     val searchFocusRequester = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
@@ -99,13 +96,11 @@ fun DiscoverScreen(
         }
     }
 
-    BackHandler(enabled = isSearchExpanded || showAllCategories || showRegionPicker) {
+    BackHandler(enabled = isSearchExpanded || showTodosSheet || showRegionPicker) {
         if (showRegionPicker) {
             showRegionPicker = false
-        } else if (showAllCategories) {
-            scope.launch { sheetState.hide() }.invokeOnCompletion {
-                if (!sheetState.isVisible) showAllCategories = false
-            }
+        } else if (showTodosSheet) {
+            showTodosSheet = false
         } else if (isSearchExpanded) {
             isSearchExpanded = false
             viewModel.handleIntent(DiscoverUiIntent.Search(""))
@@ -270,7 +265,10 @@ fun DiscoverScreen(
                                 },
                                 onNavigateToPodcast = navigateToPodcastAction,
                                 onIntent = viewModel::handleIntent,
-                                onShowAllCategories = { showAllCategories = true }
+                                onOpenTodosSheet = { startInMulti ->
+                                    todosSheetStartMulti = startInMulti
+                                    showTodosSheet = true
+                                }
                             )
                         }
                     }
@@ -293,19 +291,26 @@ fun DiscoverScreen(
         )
     }
 
-    if (showAllCategories) {
+    if (showTodosSheet) {
         val successState = uiState as? DiscoverUiState.Success
-        AllCategoriesModalSheet(
-            categories = successState?.categories ?: listOf("Todos"),
-            selectedCategory = successState?.selectedCategory,
-            sheetState = sheetState,
-            onDismiss = { showAllCategories = false },
-            onSelectCategory = { category ->
+        DiscoverTodosBottomSheet(
+            startInMultiSelect = todosSheetStartMulti,
+            activeMode = successState?.categoryMode ?: DiscoveryCategoryMode.MIXED,
+            selectedCategory = successState?.selectedCategory ?: "Todos",
+            selectedCategoryKeys = successState?.selectedCategoryKeys.orEmpty(),
+            categoryOptions = successState?.categoryOptions.orEmpty(),
+            onDismiss = { showTodosSheet = false },
+            onSelectMixed = {
                 viewModel.handleIntent(DiscoverUiIntent.Search(""))
-                viewModel.handleIntent(DiscoverUiIntent.FilterByCategory(category))
-                scope.launch { sheetState.hide() }.invokeOnCompletion {
-                    if (!sheetState.isVisible) showAllCategories = false
-                }
+                viewModel.handleIntent(DiscoverUiIntent.SetCategoryMode(DiscoveryCategoryMode.MIXED))
+            },
+            onSelectExpanded = {
+                viewModel.handleIntent(DiscoverUiIntent.Search(""))
+                viewModel.handleIntent(DiscoverUiIntent.SetCategoryMode(DiscoveryCategoryMode.EXPANDED))
+            },
+            onApplyMulti = { keys ->
+                viewModel.handleIntent(DiscoverUiIntent.Search(""))
+                viewModel.handleIntent(DiscoverUiIntent.ApplySelectedCategoryKeys(keys))
             }
         )
     }

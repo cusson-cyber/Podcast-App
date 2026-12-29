@@ -9,6 +9,7 @@ import {
 } from 'firebase/firestore';
 import type {
   ActiveEpisodeSnapshot,
+  DiscoveryCategoryMode,
   DiscoveryRegion,
   PodcastChannel,
   PodcastEpisode,
@@ -182,6 +183,18 @@ function buildFirestoreUserDoc(payload: UserBackupPayload): Record<string, unkno
   ) {
     cleanDoc.discoveryRegion = payload.discoveryRegion;
   }
+  if (
+    payload.discoveryCategoryMode === 'mixed' ||
+    payload.discoveryCategoryMode === 'expanded' ||
+    payload.discoveryCategoryMode === 'multi'
+  ) {
+    cleanDoc.discoveryCategoryMode = payload.discoveryCategoryMode;
+  }
+  if (Array.isArray(payload.discoveryCategoryKeys)) {
+    cleanDoc.discoveryCategoryKeys = Array.from(
+      new Set(payload.discoveryCategoryKeys.filter((k) => typeof k === 'string' && k.trim().length > 0))
+    ).slice(0, 50);
+  }
   return cleanDoc;
 }
 
@@ -240,6 +253,27 @@ export async function updateDiscoveryRegionInFirestore(
   await setDoc(
     doc(fb.db, 'users', uid),
     { discoveryRegion: region, lastUpdated: Date.now() },
+    { merge: true }
+  );
+}
+
+export async function updateDiscoveryCategoryPrefsInFirestore(
+  uid: string,
+  mode: DiscoveryCategoryMode,
+  selectedKeys: string[]
+): Promise<void> {
+  const fb = ensureFirebase();
+  if (!fb || !uid) return;
+  const cleanKeys = Array.from(
+    new Set(selectedKeys.filter((k) => typeof k === 'string' && k.trim().length > 0))
+  ).slice(0, 50);
+  await setDoc(
+    doc(fb.db, 'users', uid),
+    {
+      discoveryCategoryMode: mode,
+      discoveryCategoryKeys: cleanKeys,
+      lastUpdated: Date.now(),
+    },
     { merge: true }
   );
 }

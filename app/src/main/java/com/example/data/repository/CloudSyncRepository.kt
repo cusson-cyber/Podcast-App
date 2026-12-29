@@ -146,6 +146,31 @@ class CloudSyncRepository(
         }
     }
 
+    suspend fun updateDiscoveryCategoryPrefs(mode: String, keys: Collection<String>) {
+        val userId = auth?.currentUser?.uid ?: return
+        val docPath = "users/$userId"
+        val cleanMode = if (mode in setOf("mixed", "expanded", "multi")) mode else "mixed"
+        val cleanKeys = keys.map { it.trim() }.filter { it.isNotBlank() }.distinct().take(50)
+        withContext(Dispatchers.IO) {
+            val now = System.currentTimeMillis()
+            UserPreferencesRepository(context).saveLastUpdated(now)
+            val fields = mapOf("discoveryCategoryMode" to cleanMode, "discoveryCategoryKeys" to cleanKeys, "lastUpdated" to now)
+            try {
+                firestore?.collection("users")?.document(userId)?.update(fields)?.await()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                try {
+                    firestore?.collection("users")?.document(userId)?.set(fields, SetOptions.merge())?.await()
+                } catch (e2: CancellationException) {
+                    throw e2
+                } catch (e2: Exception) {
+                    handleFirestoreError(e2, OperationType.UPDATE, docPath)
+                }
+            }
+        }
+    }
+
     suspend fun createBackupPayload(): PodcastBackup =
         CloudBackupSyncCoordinator.buildBackupPayload(context, db)
 

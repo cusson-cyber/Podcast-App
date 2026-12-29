@@ -189,7 +189,11 @@ internal fun buildDiscoverUiState(
     filters: DiscoverViewModel.DiscoverFilters,
     categories: List<String>,
     subscribedIds: Set<String>,
-    selectedDiscoveryRegion: DiscoveryRegion = DiscoveryRegion.ALL
+    selectedDiscoveryRegion: DiscoveryRegion = DiscoveryRegion.ALL,
+    categoryMode: DiscoveryCategoryMode = DiscoveryCategoryMode.MIXED,
+    selectedCategoryKeys: Set<String> = emptySet(),
+    categoryOptions: List<Pair<String, String>> = emptyList(),
+    feedCategoryKeyMap: Map<String, String> = emptyMap()
 ): DiscoverUiState {
     return try {
         if (status.errorMessage != null) {
@@ -201,8 +205,13 @@ internal fun buildDiscoverUiState(
             return DiscoverUiState.Loading
         }
 
-        fun applyRegion(list: List<PodcastChannel>): List<PodcastChannel> {
-            return if (selectedDiscoveryRegion == DiscoveryRegion.ALL) {
+        fun resolveCatKey(ch: PodcastChannel): String {
+            val feedKey = AppleDirectorySearchDataSource.normalizeFeedUrlKey(ch.feedUrl)
+            return feedCategoryKeyMap[feedKey] ?: DiscoveryCategoryHelper.toCategoryKey(ch.category)
+        }
+
+        fun applyRegionAndCategory(list: List<PodcastChannel>): List<PodcastChannel> {
+            val byRegion = if (selectedDiscoveryRegion == DiscoveryRegion.ALL) {
                 DiscoveryRegion.interleaveByRegion(
                     items = list,
                     regionSelector = { it.region },
@@ -213,17 +222,39 @@ internal fun buildDiscoverUiState(
                     DiscoveryRegion.fromRaw(ch.region) == selectedDiscoveryRegion
                 }
             }
+            val byCat = when {
+                categoryMode == DiscoveryCategoryMode.MULTI && selectedCategoryKeys.isNotEmpty() -> {
+                    byRegion.filter { selectedCategoryKeys.contains(resolveCatKey(it)) }
+                }
+                filters.category != "Todos" && filters.category.isNotBlank() -> {
+                    val targetKey = DiscoveryCategoryHelper.toCategoryKey(filters.category)
+                    byRegion.filter {
+                        resolveCatKey(it) == targetKey ||
+                            it.category.contains(filters.category, ignoreCase = true)
+                    }
+                }
+                else -> byRegion
+            }
+            return if (categoryMode == DiscoveryCategoryMode.MIXED && filters.category == "Todos") {
+                DiscoveryCategoryHelper.interleaveByCategory(
+                    items = byCat,
+                    categoryKeySelector = ::resolveCatKey,
+                    uniqueKeySelector = { AppleDirectorySearchDataSource.normalizeFeedUrlKey(it.feedUrl).ifBlank { it.feedUrl } }
+                )
+            } else {
+                byCat
+            }
         }
 
-        val filteredChannels = applyRegion(content[0])
-        val recommended = applyRegion(content[1])
+        val filteredChannels = applyRegionAndCategory(content[0])
+        val recommended = applyRegionAndCategory(content[1])
         val searchResults = content[2]
-        val curatedRss = applyRegion(content[3])
-        val featured = applyRegion(content[4])
-        val topCharts = applyRegion(content[5])
-        val trending = applyRegion(content[6])
-        val notable = applyRegion(content[7])
-        val destaquesLocais = applyRegion(content[8])
+        val curatedRss = applyRegionAndCategory(content[3])
+        val featured = applyRegionAndCategory(content[4])
+        val topCharts = applyRegionAndCategory(content[5])
+        val trending = applyRegionAndCategory(content[6])
+        val notable = applyRegionAndCategory(content[7])
+        val destaquesLocais = applyRegionAndCategory(content[8])
 
         val existingKeys = HashSet<String>(searchResults.size + 2)
         searchResults.forEach { ch ->
@@ -246,6 +277,24 @@ internal fun buildDiscoverUiState(
             curatedRss.ifEmpty { filteredChannels.distinctBy { it.feedUrl }.take(10) }
         }
 
+        val expandedPool = DiscoveryCategoryHelper.interleaveByCategory(
+            items = (curatedRss + featured + notable + topCharts + destaquesLocais + filteredChannels)
+                .filter { it.feedUrl.isNotBlank() }
+                .distinctBy { AppleDirectorySearchDataSource.normalizeFeedUrlKey(it.feedUrl).ifBlank { it.feedUrl } },
+            categoryKeySelector = ::resolveCatKey,
+            uniqueKeySelector = { AppleDirectorySearchDataSource.normalizeFeedUrlKey(it.feedUrl).ifBlank { it.feedUrl } }
+        )
+
+        val resolvedCategoryOptions = if (categoryOptions.isNotEmpty()) {
+            categoryOptions
+        } else {
+            categories
+                .filter { it.isNotBlank() && !it.equals("Todos", ignoreCase = true) }
+                .map { DiscoveryCategoryHelper.toCategoryKey(it) to it.trim() }
+                .distinctBy { it.first }
+                .sortedBy { it.second.lowercase() }
+        }
+
         DiscoverUiState.Success(
             curatedChannels = curated,
             curatedFromRss = curatedRss,
@@ -264,7 +313,11 @@ internal fun buildDiscoverUiState(
             appleSearchError = status.appleStatus.error,
             subscribedChannelIds = subscribedIds,
             categories = categories,
+            categoryOptions = resolvedCategoryOptions,
             selectedCategory = filters.category,
+            categoryMode = categoryMode,
+            selectedCategoryKeys = selectedCategoryKeys,
+            expandedChannels = expandedPool,
             selectedDiscoveryRegion = selectedDiscoveryRegion,
             region = filters.region,
             language = filters.language,

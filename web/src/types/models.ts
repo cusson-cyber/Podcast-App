@@ -21,6 +21,8 @@ export type ThemePreference = 'system' | 'light' | 'dark';
 
 export type DiscoveryRegion = 'ALL' | 'BR' | 'PT' | 'EN' | 'FR';
 
+export type DiscoveryCategoryMode = 'mixed' | 'expanded' | 'multi';
+
 export type ByokProviderId = 'gemini' | 'openai' | 'groq';
 
 export type TranscriptSource = 'AUTHOR_RSS' | 'AI_STREAMING' | 'AI_GENERATED' | 'CACHED';
@@ -323,6 +325,8 @@ export interface UserBackupPayload {
   activeEpisodeSnapshot?: ActiveEpisodeSnapshot | null;
   themePreference: ThemePreference;
   discoveryRegion?: DiscoveryRegion;
+  discoveryCategoryMode?: DiscoveryCategoryMode;
+  discoveryCategoryKeys?: string[];
   playbackSpeed: number;
   skipIntroMs: number;
   skipOutroMs: number;

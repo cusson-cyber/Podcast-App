@@ -2,6 +2,7 @@ import {
   Atom,
   Briefcase,
   Check,
+  ChevronDown,
   Compass,
   Cpu,
   Globe,
@@ -9,7 +10,6 @@ import {
   Landmark,
   Layers,
   Leaf,
-  MoreHorizontal,
   Music,
   Newspaper,
   Palette,
@@ -21,7 +21,7 @@ import {
 } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { fetchAndParseRss, type ParsedFeedResult } from '../services/rssAndProxy';
-import type { PodcastChannel } from '../types/models';
+import type { DiscoveryCategoryMode, PodcastChannel } from '../types/models';
 import { PodcastArtwork } from './PodcastArtwork';
 
 export function CategoryGlyph({ category }: { category: string }) {
@@ -44,45 +44,62 @@ export function CategoryGlyph({ category }: { category: string }) {
 export function DiscoverCategoryStrip({
   categories,
   selectedCategory,
+  categoryMode,
+  multiSelectedCount,
   onSelect,
-  onShowAll,
+  onOpenTodosMenu,
 }: {
   categories: string[];
   selectedCategory: string;
+  categoryMode: DiscoveryCategoryMode;
+  multiSelectedCount: number;
   onSelect: (category: string) => void;
-  onShowAll: () => void;
+  onOpenTodosMenu: (anchorEl: HTMLButtonElement | null) => void;
 }) {
   const visible = (categories.length > 0 ? categories : ['Todos']).slice(0, 6);
   return (
     <div className="discover-cat-row" role="tablist" aria-label="Categorias">
       {visible.map((cat) => {
-        const active = selectedCategory === cat;
+        const isTodos = cat.toLowerCase() === 'todos';
+        const active = isTodos
+          ? selectedCategory === 'Todos' || categoryMode === 'multi' || categoryMode === 'expanded'
+          : selectedCategory === cat && categoryMode !== 'multi';
+        const showMultiBadge = isTodos && categoryMode === 'multi' && multiSelectedCount > 0;
         return (
           <button
             key={cat}
             type="button"
             className={`discover-cat-item${active ? ' active' : ''}`}
-            onClick={() => onSelect(cat)}
-            data-testid={`discover_cat_${cat}`}
+            onClick={(e) => {
+              if (isTodos) {
+                onOpenTodosMenu(e.currentTarget);
+              } else {
+                onSelect(cat);
+              }
+            }}
+            aria-haspopup={isTodos ? 'dialog' : undefined}
+            data-testid={isTodos ? 'discover_cat_Todos' : `discover_cat_${cat}`}
           >
-            <span className="discover-cat-circle">
-              <CategoryGlyph category={cat} />
+            <span className="discover-cat-circle-wrap">
+              <span className="discover-cat-circle">
+                <CategoryGlyph category={cat} />
+              </span>
+              {isTodos && (
+                showMultiBadge ? (
+                  <span className="discover-cat-badge">{multiSelectedCount}</span>
+                ) : (
+                  <span className="discover-cat-caret" aria-hidden="true">
+                    <ChevronDown size={11} strokeWidth={2.5} />
+                  </span>
+                )
+              )}
             </span>
-            <span className="discover-cat-label truncate-2">{cat}</span>
+            <span className="discover-cat-label truncate-2">
+              {isTodos && showMultiBadge ? `Todos (${multiSelectedCount})` : cat}
+            </span>
           </button>
         );
       })}
-      <button
-        type="button"
-        className="discover-cat-item"
-        onClick={onShowAll}
-        data-testid="discover_all_categories_btn"
-      >
-        <span className="discover-cat-circle" style={{ color: 'var(--primary)' }}>
-          <MoreHorizontal size={22} />
-        </span>
-        <span className="discover-cat-label">Ver todas</span>
-      </button>
     </div>
   );
 }
@@ -202,57 +219,6 @@ export function DiscoverListRow({
         </button>
       </div>
     </article>
-  );
-}
-
-export function AllCategoriesSheet({
-  categories,
-  selectedCategory,
-  onSelect,
-  onClose,
-}: {
-  categories: string[];
-  selectedCategory: string;
-  onSelect: (category: string) => void;
-  onClose: () => void;
-}) {
-  return (
-    <div className="modal-backdrop" onClick={onClose}>
-      <div
-        className="modal-sheet"
-        role="dialog"
-        aria-modal="true"
-        aria-label="Todas as Categorias"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
-          <h2 className="section-title">Todas as Categorias</h2>
-          <button type="button" className="touch-target" onClick={onClose} aria-label="Fechar">
-            <X size={20} />
-          </button>
-        </div>
-        <div style={{ display: 'grid', gap: 6, maxHeight: '60dvh', overflowY: 'auto' }}>
-          {categories.map((cat) => {
-            const active = selectedCategory === cat;
-            return (
-              <button
-                key={cat}
-                type="button"
-                className={active ? 'btn-primary' : 'btn-secondary'}
-                style={{ justifyContent: 'flex-start' }}
-                onClick={() => {
-                  onSelect(cat);
-                  onClose();
-                }}
-              >
-                <CategoryGlyph category={cat} />
-                <span className="truncate-1">{cat}</span>
-              </button>
-            );
-          })}
-        </div>
-      </div>
-    </div>
   );
 }
 

@@ -13,6 +13,8 @@ import com.example.data.database.ListeningStats
 import com.example.data.database.PodcastChannel
 import com.example.data.rss.PodcastUrlResolver
 import com.example.data.rss.RssParser
+import com.example.feature.discover.DiscoveryCategoryMode
+import com.example.feature.discover.DiscoveryCategoryPrefsStore
 import com.example.feature.discover.DiscoveryRegion
 import com.example.feature.discover.DiscoveryRegionPrefs
 import com.example.ui.theme.AppTheme
@@ -153,7 +155,9 @@ internal object CloudBackupSyncCoordinator {
             savedSmartSummaries = TranscriptSyncPreferences.collectCompactSummariesForSync(db),
             archivedEpisodeIds = TriageBackupSyncHelper.collectArchivedIds(db),
             channelRoutingRules = TriageBackupSyncHelper.collectChannelRoutingRules(db),
-            discoveryRegion = DiscoveryRegionPrefs.get(context).code
+            discoveryRegion = DiscoveryRegionPrefs.get(context).code,
+            discoveryCategoryMode = DiscoveryCategoryPrefsStore.getMode(context).value,
+            discoveryCategoryKeys = DiscoveryCategoryPrefsStore.getSelectedKeys(context).toList()
         )
     }
 
@@ -238,6 +242,9 @@ internal object CloudBackupSyncCoordinator {
             }
             if (!backup.discoveryRegion.isNullOrBlank()) {
                 DiscoveryRegionPrefs.set(context, DiscoveryRegion.fromRaw(backup.discoveryRegion))
+            }
+            if (!backup.discoveryCategoryMode.isNullOrBlank() || backup.discoveryCategoryKeys.isNotEmpty()) {
+                DiscoveryCategoryPrefsStore.set(context, DiscoveryCategoryMode.fromRaw(backup.discoveryCategoryMode), backup.discoveryCategoryKeys)
             }
 
             if (!backup.activeEpisodeId.isNullOrEmpty()) {
