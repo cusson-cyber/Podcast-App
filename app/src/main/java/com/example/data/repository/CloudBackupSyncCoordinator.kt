@@ -13,6 +13,8 @@ import com.example.data.database.ListeningStats
 import com.example.data.database.PodcastChannel
 import com.example.data.rss.PodcastUrlResolver
 import com.example.data.rss.RssParser
+import com.example.feature.discover.DiscoveryRegion
+import com.example.feature.discover.DiscoveryRegionPrefs
 import com.example.ui.theme.AppTheme
 import com.example.ui.theme.currentAppTheme
 import kotlinx.coroutines.CoroutineExceptionHandler
@@ -150,7 +152,8 @@ internal object CloudBackupSyncCoordinator {
             autoFollowTranscript = TranscriptSyncPreferences.isAutoFollowEnabled(context),
             savedSmartSummaries = TranscriptSyncPreferences.collectCompactSummariesForSync(db),
             archivedEpisodeIds = TriageBackupSyncHelper.collectArchivedIds(db),
-            channelRoutingRules = TriageBackupSyncHelper.collectChannelRoutingRules(db)
+            channelRoutingRules = TriageBackupSyncHelper.collectChannelRoutingRules(db),
+            discoveryRegion = DiscoveryRegionPrefs.get(context).code
         )
     }
 
@@ -232,6 +235,9 @@ internal object CloudBackupSyncCoordinator {
 
             if (!backup.lastTabRoute.isNullOrEmpty()) {
                 prefs.saveLastActiveTab(backup.lastTabRoute)
+            }
+            if (!backup.discoveryRegion.isNullOrBlank()) {
+                DiscoveryRegionPrefs.set(context, DiscoveryRegion.fromRaw(backup.discoveryRegion))
             }
 
             if (!backup.activeEpisodeId.isNullOrEmpty()) {

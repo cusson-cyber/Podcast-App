@@ -204,3 +204,229 @@
 .spin {
   animation: lydra-spin 0.9s linear infinite;
 }
+
+/* Discover-only Region Selector */
+.discover-region-bar {
+  display: flex;
+  align-items: center;
+  padding: 0 2px 4px;
+}
+
+.discover-region-pill {
+  min-height: 48px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 14px;
+  border-radius: var(--radius-full);
+  background: var(--surface);
+  border: 1px solid var(--outline-hairline);
+  color: var(--text-primary);
+  font-size: 13px;
+  line-height: 1;
+  transition: border-color 140ms ease, background 140ms ease;
+}
+
+.discover-region-pill:hover,
+.discover-region-pill:focus-visible {
+  border-color: var(--primary);
+  background: color-mix(in srgb, var(--primary) 8%, var(--surface));
+}
+
+.discover-region-globe {
+  color: var(--primary);
+  flex-shrink: 0;
+}
+
+.discover-region-text {
+  color: var(--text-secondary);
+  font-weight: 600;
+}
+
+.discover-region-pill.compact {
+  min-height: 48px;
+  padding: 0 11px;
+  gap: 5px;
+  font-size: 12px;
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+@media (max-width: 480px) {
+  .discover-region-pill.compact .discover-region-text {
+    display: none;
+  }
+}
+
+.discover-overflow-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.discover-overflow-menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  z-index: 90;
+  min-width: 224px;
+  padding: 6px;
+  border-radius: 16px;
+  background: var(--surface-elevated);
+  border: 1px solid var(--outline-hairline);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.discover-overflow-item {
+  min-height: 48px;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 12px;
+  border-radius: 12px;
+  background: transparent;
+  border: none;
+  color: var(--text-primary);
+  font-size: 14px;
+  font-weight: 600;
+  text-align: left;
+  transition: background 120ms ease;
+}
+
+.discover-overflow-item:hover:not(:disabled),
+.discover-overflow-item:focus-visible:not(:disabled) {
+  background: color-mix(in srgb, var(--primary) 12%, transparent);
+}
+
+.discover-overflow-item:disabled {
+  opacity: 0.55;
+}
+
+.discover-region-value {
+  color: var(--text-primary);
+  font-weight: 800;
+}
+
+.discover-region-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+  background: rgba(0, 0, 0, 0.56);
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding: 12px 12px calc(12px + env(safe-area-inset-bottom, 0px));
+}
+
+.discover-region-sheet {
+  width: 100%;
+  max-width: 440px;
+  background: var(--surface-elevated);
+  border: 1px solid var(--outline-hairline);
+  border-radius: 24px 24px 20px 20px;
+  padding: 10px 16px calc(16px + env(safe-area-inset-bottom, 0px));
+  box-shadow: 0 20px 56px rgba(0, 0, 0, 0.45);
+}
+
+.discover-region-sheet-handle {
+  width: 36px;
+  height: 4px;
+  border-radius: var(--radius-full);
+  background: var(--outline-hairline);
+  margin: 0 auto 10px;
+}
+
+.discover-region-sheet-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.discover-region-sheet-title {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: var(--text-primary);
+}
+
+.discover-region-sheet-subtitle {
+  margin: 2px 0 0;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.discover-region-options {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.discover-region-option {
+  min-height: 48px;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 14px;
+  border-radius: 14px;
+  border: 1px solid var(--outline-hairline);
+  background: var(--surface);
+  color: var(--text-primary);
+  text-align: left;
+  transition: border-color 140ms ease, background 140ms ease;
+}
+
+.discover-region-option:hover {
+  border-color: color-mix(in srgb, var(--primary) 50%, var(--outline-hairline));
+}
+
+.discover-region-option.selected {
+  border-color: var(--primary);
+  background: color-mix(in srgb, var(--primary) 14%, var(--surface));
+}
+
+.discover-region-option-code {
+  min-width: 52px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  color: var(--text-secondary);
+}
+
+.discover-region-option.selected .discover-region-option-code {
+  color: var(--primary);
+}
+
+.discover-region-option-label {
+  flex: 1;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.discover-region-check {
+  color: var(--primary);
+  flex-shrink: 0;
+}
+
+@media (min-width: 601px) {
+  .discover-region-backdrop {
+    align-items: center;
+    padding: 24px;
+  }
+
+  .discover-region-sheet {
+    border-radius: 20px;
+    padding: 18px 20px 20px;
+  }
+
+  .discover-region-sheet-handle {
+    display: none;
+  }
+}

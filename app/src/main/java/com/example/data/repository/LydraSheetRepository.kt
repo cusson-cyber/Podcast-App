@@ -9,6 +9,7 @@ import com.example.data.model.CuratedFeedItem
 import com.example.data.rss.LydraRssResolver
 import com.example.data.rss.RssParser
 import com.example.data.rss.UrlSanitizer
+import com.example.feature.discover.DiscoveryRegion
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.sync.Semaphore
@@ -102,14 +103,33 @@ class LydraSheetRepository(context: Context) {
         AlgorithmConfigManager.initCache(appContext)
 
         try {
-            Log.d(TAG, "Iniciando download do CSV do Google Sheets via OkHttp: $CSV_EXPORT_URL")
-            val rawCsv = LydraSheetRemoteAndCsvHelper.downloadCsv(CSV_EXPORT_URL)
-            if (rawCsv.isBlank()) {
-                throw IllegalStateException("O CSV retornado pelo Google Sheets está vazio.")
+            Log.d(TAG, "Iniciando download das 4 abas regionais do Google Sheets (BR, PT, EN, FR)...")
+            val multiTabItems = coroutineScope {
+                DiscoveryRegion.SHEET_TABS.map { (tabName, regionCode) ->
+                    async(Dispatchers.IO) {
+                        runCatching {
+                            val tabUrl = LydraSheetRemoteAndCsvHelper.buildTabCsvUrl(SHEET_ID, tabName)
+                            val csv = LydraSheetRemoteAndCsvHelper.downloadCsv(tabUrl)
+                            if (csv.isBlank()) emptyList() else parseCsvToItems(csv, defaultRegion = regionCode)
+                        }.getOrElse { e ->
+                            Log.w(TAG, "Aba '$tabName' indisponível: ${e.message}")
+                            emptyList()
+                        }
+                    }
+                }.awaitAll().flatten()
             }
 
-            val items = parseCsvToItems(rawCsv)
-            Log.d(TAG, "CSV processado com sucesso: ${items.size} feeds curados obtidos.")
+            val items = if (multiTabItems.isNotEmpty()) {
+                DiscoveryRegion.interleaveByRegion(multiTabItems, { it.region }, { it.rssUrl })
+            } else {
+                Log.d(TAG, "Fallback para CSV único: $CSV_EXPORT_URL")
+                val rawCsv = LydraSheetRemoteAndCsvHelper.downloadCsv(CSV_EXPORT_URL)
+                if (rawCsv.isBlank()) {
+                    throw IllegalStateException("O CSV retornado pelo Google Sheets está vazio.")
+                }
+                parseCsvToItems(rawCsv)
+            }
+            Log.d(TAG, "Planilha processada com sucesso: ${items.size} feeds curados obtidos.")
 
             if (items.isEmpty()) {
                 throw IllegalStateException("Nenhum item válido encontrado na planilha.")
@@ -172,12 +192,14 @@ class LydraSheetRepository(context: Context) {
         // 2. ATUALIZAÇÕES E ADIÇÕES de CuratedFeedEntity
         val entities = items.map { item ->
             val cleanUrl = UrlSanitizer.sanitizeUrl(item.rssUrl)
+            val regionCode = DiscoveryRegion.toSpecificCode(item.region)
             CuratedFeedEntity(
                 rssUrl = cleanUrl,
                 categoryKey = item.categoryKey.trim(),
                 category = item.categoryName.trim(),
                 zones = item.sectionPlacement.trim(),
-                updatedAt = now
+                updatedAt = now,
+                region = regionCode
             )
         }
         curatedFeedDao.upsertCuratedFeeds(entities)
@@ -187,31 +209,37 @@ class LydraSheetRepository(context: Context) {
             val cleanUrl = UrlSanitizer.sanitizeUrl(item.rssUrl)
             val cleanImageUrl = UrlSanitizer.sanitizeUrl(item.imageUrl)
             val existing = podcastChannelDao.getChannelByUrl(cleanUrl)
-            val baseChannel = PodcastChannel(
-                feedUrl = cleanUrl,
-                channelId = "lydra_${cleanUrl.hashCode()}",
-                title = if (existing != null && existing.title.isNotBlank() && existing.title != "Podcast") {
-                    existing.title
-                } else {
-                    item.podcastName.ifBlank { "Podcast" }
-                },
-                description = if (existing != null && existing.description.isNotBlank()) {
-                    existing.description
-                } else {
-                    "Por ${item.author}"
-                },
-                imageUrl = if (cleanImageUrl.isNotBlank()) cleanImageUrl else (existing?.imageUrl ?: ""),
-                rssImageUrl = existing?.rssImageUrl ?: "",
-                category = item.categoryName.trim(),
-                isSubscribed = existing?.isSubscribed ?: false,
-                region = if (cleanUrl.contains(".pt")) "Portugal" else "Brasil",
-                language = "Português",
-                duration = "Longa",
-                authorityScore = 150,
-                lastUpdatedTimestamp = now,
-                lastEpisodePubDateMs = existing?.lastEpisodePubDateMs ?: now
-            )
-            podcastChannelDao.upsertChannel(baseChannel)
+                val itemRegionCode = DiscoveryRegion.toSpecificCode(item.region)
+                val resolvedRegion = when {
+                    itemRegionCode.isNotBlank() -> DiscoveryRegion.toDisplayCountry(itemRegionCode)
+                    cleanUrl.contains(".pt") -> "Portugal"
+                    else -> "Brasil"
+                }
+                val baseChannel = PodcastChannel(
+                    feedUrl = cleanUrl,
+                    channelId = "lydra_${cleanUrl.hashCode()}",
+                    title = if (existing != null && existing.title.isNotBlank() && existing.title != "Podcast") {
+                        existing.title
+                    } else {
+                        item.podcastName.ifBlank { "Podcast" }
+                    },
+                    description = if (existing != null && existing.description.isNotBlank()) {
+                        existing.description
+                    } else {
+                        "Por ${item.author}"
+                    },
+                    imageUrl = if (cleanImageUrl.isNotBlank()) cleanImageUrl else (existing?.imageUrl ?: ""),
+                    rssImageUrl = existing?.rssImageUrl ?: "",
+                    category = item.categoryName.trim(),
+                    isSubscribed = existing?.isSubscribed ?: false,
+                    region = resolvedRegion,
+                    language = DiscoveryRegion.toDefaultLanguage(itemRegionCode),
+                    duration = "Longa",
+                    authorityScore = 150,
+                    lastUpdatedTimestamp = now,
+                    lastEpisodePubDateMs = existing?.lastEpisodePubDateMs ?: now
+                )
+                podcastChannelDao.upsertChannel(baseChannel)
         }
     }
 
@@ -253,22 +281,28 @@ class LydraSheetRepository(context: Context) {
                                 val existing = podcastChannelDao.getChannelByUrl(cleanRssUrl)
                                 val cleanSheetImage = UrlSanitizer.sanitizeUrl(item.imageUrl)
 
-                                val updatedChannel = PodcastChannel(
-                                    feedUrl = cleanRssUrl,
-                                    channelId = "lydra_${cleanRssUrl.hashCode()}",
-                                    title = if (parsedChannel.title.isNotBlank() && parsedChannel.title != "Podcast RSS") parsedChannel.title else item.podcastName,
-                                    description = if (parsedChannel.description.isNotBlank()) parsedChannel.description else "Por ${item.author}",
-                                    imageUrl = if (cleanSheetImage.isNotBlank()) cleanSheetImage else (existing?.imageUrl ?: ""),
-                                    rssImageUrl = if (parsedChannel.rssImageUrl.isNotBlank()) parsedChannel.rssImageUrl else (existing?.rssImageUrl ?: ""),
-                                    category = item.categoryName.trim(),
-                                    isSubscribed = existing?.isSubscribed ?: false,
-                                    region = if (cleanRssUrl.contains(".pt")) "Portugal" else "Brasil",
-                                    language = parsedChannel.language.ifBlank { "Português" },
-                                    duration = parsedChannel.duration,
-                                    authorityScore = 180,
-                                    lastUpdatedTimestamp = System.currentTimeMillis(),
-                                    lastEpisodePubDateMs = parsedChannel.lastEpisodePubDateMs
-                                )
+                                    val itemRegionCode = DiscoveryRegion.toSpecificCode(item.region)
+                                    val resolvedRegion = when {
+                                        itemRegionCode.isNotBlank() -> DiscoveryRegion.toDisplayCountry(itemRegionCode)
+                                        cleanRssUrl.contains(".pt") -> "Portugal"
+                                        else -> "Brasil"
+                                    }
+                                    val updatedChannel = PodcastChannel(
+                                        feedUrl = cleanRssUrl,
+                                        channelId = "lydra_${cleanRssUrl.hashCode()}",
+                                        title = if (parsedChannel.title.isNotBlank() && parsedChannel.title != "Podcast RSS") parsedChannel.title else item.podcastName,
+                                        description = if (parsedChannel.description.isNotBlank()) parsedChannel.description else "Por ${item.author}",
+                                        imageUrl = if (cleanSheetImage.isNotBlank()) cleanSheetImage else (existing?.imageUrl ?: ""),
+                                        rssImageUrl = if (parsedChannel.rssImageUrl.isNotBlank()) parsedChannel.rssImageUrl else (existing?.rssImageUrl ?: ""),
+                                        category = item.categoryName.trim(),
+                                        isSubscribed = existing?.isSubscribed ?: false,
+                                        region = resolvedRegion,
+                                        language = parsedChannel.language.ifBlank { DiscoveryRegion.toDefaultLanguage(itemRegionCode) },
+                                        duration = parsedChannel.duration,
+                                        authorityScore = 180,
+                                        lastUpdatedTimestamp = System.currentTimeMillis(),
+                                        lastEpisodePubDateMs = parsedChannel.lastEpisodePubDateMs
+                                    )
                                 podcastChannelDao.upsertChannel(updatedChannel)
 
                                 if (parseResult.episodes.isNotEmpty()) {
@@ -306,8 +340,8 @@ class LydraSheetRepository(context: Context) {
      * Parser RFC 4180 de CSV estrito e tolerante.
      * Mapeia as colunas por nome: categoryKey, categoryName, podcastName, author, sectionPlacement, rssUrl, imageUrl
      */
-    fun parseCsvToItems(csvText: String): List<CuratedFeedItem> =
-        LydraSheetRemoteAndCsvHelper.parseCsvToItems(csvText)
+    fun parseCsvToItems(csvText: String, defaultRegion: String = ""): List<CuratedFeedItem> =
+        LydraSheetRemoteAndCsvHelper.parseCsvToItems(csvText, defaultRegion)
 
     companion object {
         private const val TAG = "LydraSheetRepository"

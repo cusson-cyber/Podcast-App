@@ -39,6 +39,7 @@ import com.example.data.api.AppleDirectorySearchDataSource
 import com.example.data.database.PodcastChannel
 import com.example.data.rss.OpmlManager
 import com.example.feature.discover.components.DiscoverContent
+import com.example.feature.discover.components.DiscoveryRegionBottomSheet
 import com.example.feature.discover.components.DiscoverSearchResultsContent
 import com.example.feature.discover.components.EmptySearchState
 import com.example.feature.discover.state.DiscoverUiIntent
@@ -61,7 +62,10 @@ fun DiscoverScreen(
     val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
     var viewMode by remember { mutableStateOf(ViewMode.List) }
     var showAllCategories by remember { mutableStateOf(false) }
+    var showRegionPicker by remember { mutableStateOf(false) }
     var showManualRssDialog by remember { mutableStateOf(false) }
+    val selectedDiscoveryRegion = (uiState as? DiscoverUiState.Success)?.selectedDiscoveryRegion
+        ?: DiscoveryRegionPrefs.get(context)
     val sheetState = rememberModalBottomSheetState()
     val scope = rememberCoroutineScope()
     var isSearchExpanded by rememberSaveable { mutableStateOf(searchQuery.isNotBlank()) }
@@ -95,8 +99,10 @@ fun DiscoverScreen(
         }
     }
 
-    BackHandler(enabled = isSearchExpanded || showAllCategories) {
-        if (showAllCategories) {
+    BackHandler(enabled = isSearchExpanded || showAllCategories || showRegionPicker) {
+        if (showRegionPicker) {
+            showRegionPicker = false
+        } else if (showAllCategories) {
             scope.launch { sheetState.hide() }.invokeOnCompletion {
                 if (!sheetState.isVisible) showAllCategories = false
             }
@@ -113,6 +119,8 @@ fun DiscoverScreen(
                 isSearchExpanded = isSearchExpanded,
                 searchQuery = searchQuery,
                 viewMode = viewMode,
+                selectedRegion = selectedDiscoveryRegion,
+                onOpenRegionPicker = { showRegionPicker = true },
                 searchFocusRequester = searchFocusRequester,
                 onExpandSearch = { isSearchExpanded = true },
                 onOpenManualRss = { showManualRssDialog = true },
@@ -299,6 +307,17 @@ fun DiscoverScreen(
                     if (!sheetState.isVisible) showAllCategories = false
                 }
             }
+        )
+    }
+
+    if (showRegionPicker) {
+        DiscoveryRegionBottomSheet(
+            selectedRegion = selectedDiscoveryRegion,
+            onSelectRegion = { region ->
+                showRegionPicker = false
+                viewModel.handleIntent(DiscoverUiIntent.SelectDiscoveryRegion(region))
+            },
+            onDismiss = { showRegionPicker = false }
         )
     }
 }

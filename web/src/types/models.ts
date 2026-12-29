@@ -19,6 +19,8 @@ export type AppScreen =
 
 export type ThemePreference = 'system' | 'light' | 'dark';
 
+export type DiscoveryRegion = 'ALL' | 'BR' | 'PT' | 'EN' | 'FR';
+
 export type ByokProviderId = 'gemini' | 'openai' | 'groq';
 
 export type TranscriptSource = 'AUTHOR_RSS' | 'AI_STREAMING' | 'AI_GENERATED' | 'CACHED';
@@ -320,6 +322,7 @@ export interface UserBackupPayload {
   activePlaybackUpdatedAt?: number | null;
   activeEpisodeSnapshot?: ActiveEpisodeSnapshot | null;
   themePreference: ThemePreference;
+  discoveryRegion?: DiscoveryRegion;
   playbackSpeed: number;
   skipIntroMs: number;
   skipOutroMs: number;

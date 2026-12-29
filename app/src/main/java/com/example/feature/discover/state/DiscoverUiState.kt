@@ -2,6 +2,7 @@ package com.example.feature.discover.state
 
 import com.example.data.database.PodcastChannel
 import com.example.data.database.PodcastEpisode
+import com.example.feature.discover.DiscoveryRegion
 
 enum class ViewMode { List, Grid }
 
@@ -26,6 +27,7 @@ sealed interface DiscoverUiState {
         val subscribedChannelIds: Set<String> = emptySet(),
         val categories: List<String> = emptyList(),
         val selectedCategory: String = "Todos",
+        val selectedDiscoveryRegion: DiscoveryRegion = DiscoveryRegion.ALL,
         val region: String = "Todos",
         val language: String = "Todas",
         val duration: String = "Qualquer"
@@ -39,6 +41,7 @@ sealed interface DiscoverUiIntent {
     data object ClearRssState : DiscoverUiIntent
     data object RetryAppleSearch : DiscoverUiIntent
     data class FilterByCategory(val category: String) : DiscoverUiIntent
+    data class SelectDiscoveryRegion(val region: DiscoveryRegion) : DiscoverUiIntent
     data class FilterBy(val region: String, val language: String, val duration: String) : DiscoverUiIntent
     data object Refresh : DiscoverUiIntent
     data class ToggleSubscription(val podcast: PodcastChannel) : DiscoverUiIntent

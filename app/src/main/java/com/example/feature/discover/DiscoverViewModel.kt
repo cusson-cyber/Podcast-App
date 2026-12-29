@@ -8,6 +8,8 @@ import com.example.data.UserPreferencesRepository
 import com.example.data.api.AppleDirectorySearchDataSource
 import com.example.data.database.PodcastChannel
 import com.example.data.repository.CastRepository
+import com.example.data.repository.CloudSyncRepository
+import com.example.data.repository.CuratedFeedsFirestoreRepository
 import com.example.data.repository.LydraSheetRepository
 import com.example.feature.discover.state.DiscoverUiIntent
 import com.example.feature.discover.state.DiscoverUiState
@@ -32,6 +34,10 @@ class DiscoverViewModel(application: Application) : AndroidViewModel(application
     private val _errorMessage = MutableStateFlow<String?>(null)
     private val _isRefreshing = MutableStateFlow(false)
 
+    private val curatedFirestoreRepo = CuratedFeedsFirestoreRepository.getInstance(application)
+    private val selectedDiscoveryRegion: StateFlow<DiscoveryRegion> = DiscoveryRegionPrefs.regionFlow
+    private val _firestoreRegionChannels = MutableStateFlow<List<PodcastChannel>>(emptyList())
+
     private val exceptionHandler = CoroutineExceptionHandler { _, throwable ->
         Log.e("DiscoverViewModel", "Coroutine exception caught: ${throwable.localizedMessage}", throwable)
         _errorMessage.value = "Erro inesperado: ${throwable.localizedMessage ?: "Falha na operação"}"
@@ -40,7 +46,21 @@ class DiscoverViewModel(application: Application) : AndroidViewModel(application
 
     init {
         com.example.core.worker.CuratedFeedSyncWorker.enqueue(application)
+        val initialRegion = DiscoveryRegionPrefs.get(application)
+        _firestoreRegionChannels.value = curatedFirestoreRepo.getCached(initialRegion).map {
+            CuratedFeedsFirestoreRepository.toPodcastChannel(it)
+        }
+        refreshFirestoreRegionFeeds(initialRegion, forceRefresh = false)
         refreshData(forceRefresh = false)
+    }
+
+    private fun refreshFirestoreRegionFeeds(region: DiscoveryRegion, forceRefresh: Boolean) {
+        viewModelScope.launch(Dispatchers.IO + exceptionHandler) {
+            val items = curatedFirestoreRepo.fetchByRegion(region, forceRefresh = forceRefresh)
+            if (DiscoveryRegionPrefs.get(getApplication()) == region) {
+                _firestoreRegionChannels.value = items.map { CuratedFeedsFirestoreRepository.toPodcastChannel(it) }
+            }
+        }
     }
 
     fun refreshData(forceRefresh: Boolean) {
@@ -254,24 +274,40 @@ class DiscoverViewModel(application: Application) : AndroidViewModel(application
 
     private val _contentFlow = combine(
         combine(_allFilteredChannels, _recommendedChannels, _searchResults, _curatedRss, _featuredChannels) { a, b, c, d, e -> listOf(a, b, c, d, e) },
-        combine(_topCharts, _trendingNow, _newAndNotable, _destaquesLocais) { a, b, c, d -> listOf(a, b, c, d) }
-    ) { part1, part2 ->
-        part1 + part2
+        combine(_topCharts, _trendingNow, _newAndNotable, _destaquesLocais) { a, b, c, d -> listOf(a, b, c, d) },
+        _firestoreRegionChannels
+    ) { part1, part2, fsRegion ->
+        val mergedCurated = if (fsRegion.isNotEmpty()) {
+            (fsRegion + part1[3]).distinctBy { AppleDirectorySearchDataSource.normalizeFeedUrlKey(it.feedUrl).ifBlank { it.feedUrl } }
+        } else {
+            part1[3]
+        }
+        val mergedAll = if (fsRegion.isNotEmpty()) {
+            (fsRegion + part1[0]).distinctBy { AppleDirectorySearchDataSource.normalizeFeedUrlKey(it.feedUrl).ifBlank { it.feedUrl } }
+        } else {
+            part1[0]
+        }
+        listOf(mergedAll, part1[1], part1[2], mergedCurated, part1[4]) + part2
+    }
+
+    private val _filterAndRegion = combine(_filters, selectedDiscoveryRegion) { filters, region ->
+        filters to region
     }
 
     val uiState: StateFlow<DiscoverUiState> = combine(
         _contentFlow,
         _uiStatus,
-        _filters,
+        _filterAndRegion,
         _categories,
         _subscribedIds
-    ) { content, status, filters, categories, subscribedIds ->
+    ) { content, status, filterAndRegion, categories, subscribedIds ->
         buildDiscoverUiState(
             content = content,
             status = status,
-            filters = filters,
+            filters = filterAndRegion.first,
             categories = categories,
-            subscribedIds = subscribedIds
+            subscribedIds = subscribedIds,
+            selectedDiscoveryRegion = filterAndRegion.second
         )
     }.flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), DiscoverUiState.Loading)
@@ -316,6 +352,16 @@ class DiscoverViewModel(application: Application) : AndroidViewModel(application
             is DiscoverUiIntent.FilterByCategory -> {
                 _filters.value = _filters.value.copy(category = intent.category)
             }
+            is DiscoverUiIntent.SelectDiscoveryRegion -> {
+                DiscoveryRegionPrefs.set(getApplication(), intent.region)
+                _firestoreRegionChannels.value = curatedFirestoreRepo.getCached(intent.region).map {
+                    CuratedFeedsFirestoreRepository.toPodcastChannel(it)
+                }
+                refreshFirestoreRegionFeeds(intent.region, forceRefresh = false)
+                viewModelScope.launch(Dispatchers.IO + exceptionHandler) {
+                    CloudSyncRepository.getInstance(getApplication()).updateDiscoveryRegion(intent.region.code)
+                }
+            }
             is DiscoverUiIntent.FilterBy -> {
                 _filters.value = _filters.value.copy(
                     region = intent.region,
@@ -324,6 +370,7 @@ class DiscoverViewModel(application: Application) : AndroidViewModel(application
                 )
             }
             is DiscoverUiIntent.Refresh -> {
+                refreshFirestoreRegionFeeds(DiscoveryRegionPrefs.get(getApplication()), forceRefresh = true)
                 refreshData(forceRefresh = true)
             }
             is DiscoverUiIntent.ToggleSubscription -> {

@@ -18,7 +18,8 @@ data class CuratedFeedEntity(
     val categoryKey: String = "",
     val category: String,
     val zones: String, // Comma-separated
-    val updatedAt: Long
+    val updatedAt: Long,
+    val region: String = ""
 )
 
 

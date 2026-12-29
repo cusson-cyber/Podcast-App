@@ -6,8 +6,21 @@ import { normalizeFeedUrlKey } from './subscriptionMatch';
 
 export { normalizeFeedUrlKey };
 
+export const LYDRA_SHEET_ID = '1eF_d9jVFSVQoPFJPClUX4MtoO4pF_ZJ-wU-HcQ45-zY';
+
 export const LYDRA_SHEET_CSV_URL =
-  'https://docs.google.com/spreadsheets/d/1eF_d9jVFSVQoPFJPClUX4MtoO4pF_ZJ-wU-HcQ45-zY/export?format=csv';
+  `https://docs.google.com/spreadsheets/d/${LYDRA_SHEET_ID}/export?format=csv`;
+
+export const LYDRA_REGION_TABS: Array<{ tab: string; region: 'BR' | 'PT' | 'EN' | 'FR' }> = [
+  { tab: 'Brasil', region: 'BR' },
+  { tab: 'Portugal', region: 'PT' },
+  { tab: 'EN', region: 'EN' },
+  { tab: 'FR', region: 'FR' },
+];
+
+export function buildSheetTabCsvUrl(tabName: string): string {
+  return `https://docs.google.com/spreadsheets/d/${LYDRA_SHEET_ID}/gviz/tq?tqx=out:csv&sheet=${encodeURIComponent(tabName)}`;
+}
 
 const SHEET_CACHE_KEY = 'lydra_sheet_catalog_v1';
 const CACHE_TTL_MS = 30 * 60 * 1000;
@@ -20,6 +33,7 @@ export interface SheetFeedItem {
   sectionPlacement: string;
   rssUrl: string;
   imageUrl: string;
+  region?: 'BR' | 'PT' | 'EN' | 'FR';
 }
 
 export interface SheetCatalog {
@@ -50,6 +64,10 @@ function stableChannelId(feedUrl: string): string {
 }
 
 function inferLanguageAndCountry(item: SheetFeedItem): { language: string; country: string } {
+  if (item.region === 'BR') return { language: 'PT', country: 'Brasil' };
+  if (item.region === 'PT') return { language: 'PT', country: 'Portugal' };
+  if (item.region === 'EN') return { language: 'EN', country: 'Internacional' };
+  if (item.region === 'FR') return { language: 'FR', country: 'Internacional' };
   const hay = `${item.podcastName} ${item.author} ${item.rssUrl}`.toLowerCase();
   if (hay.includes('.ao') || hay.includes('angola') || hay.includes('luanda')) {
     return { language: 'PT', country: 'Angola' };
@@ -128,7 +146,10 @@ function parseCsvRows(csvText: string): string[][] {
   return rows;
 }
 
-export function parseLydraSheetCsv(csvText: string): SheetFeedItem[] {
+export function parseLydraSheetCsv(
+  csvText: string,
+  defaultRegion?: 'BR' | 'PT' | 'EN' | 'FR'
+): SheetFeedItem[] {
   const rows = parseCsvRows(csvText);
   if (rows.length < 2) return [];
 
@@ -144,6 +165,7 @@ export function parseLydraSheetCsv(csvText: string): SheetFeedItem[] {
   const authorIdx = col('author', 4);
   const sectionIdx = col('sectionplacement', 5);
   const rssIdx = col('rssurl', 6);
+  const regionIdx = headerMap.get('region') ?? headerMap.get('regiao');
   const imgIdx =
     headerMap.get('imageurl') ??
     headerMap.get('image') ??
@@ -155,6 +177,15 @@ export function parseLydraSheetCsv(csvText: string): SheetFeedItem[] {
     headerMap.get('logo') ??
     headerMap.get('foto') ??
     7;
+
+  const parseRegionCode = (raw: string): 'BR' | 'PT' | 'EN' | 'FR' | undefined => {
+    const clean = raw.trim().toUpperCase();
+    if (clean === 'BR' || clean === 'BRASIL') return 'BR';
+    if (clean === 'PT' || clean === 'PORTUGAL') return 'PT';
+    if (clean === 'EN' || clean === 'ENGLISH') return 'EN';
+    if (clean === 'FR' || clean === 'FRANÇAIS' || clean === 'FRANCAIS') return 'FR';
+    return defaultRegion;
+  };
 
   const items: SheetFeedItem[] = [];
   for (let i = 1; i < rows.length; i += 1) {
@@ -170,6 +201,7 @@ export function parseLydraSheetCsv(csvText: string): SheetFeedItem[] {
       sectionPlacement: ((row[sectionIdx] ?? '').trim() || 'curadoria').toLowerCase(),
       rssUrl,
       imageUrl: isSafeHttpUrl(rawImg) ? normalizeArtworkUrl(rawImg) : '',
+      region: regionIdx !== undefined ? parseRegionCode(row[regionIdx] ?? '') : defaultRegion,
     });
   }
   return items;
@@ -187,7 +219,7 @@ function dedupeChannels(channels: PodcastChannel[]): PodcastChannel[] {
   return out;
 }
 
-function buildCatalogFromItems(
+export function buildCatalogFromSheetItems(
   items: SheetFeedItem[],
   fetchedAtMs: number,
   fromFallback: boolean
@@ -240,7 +272,7 @@ export function buildFallbackCatalog(): SheetCatalog {
     rssUrl: ch.feedUrl,
     imageUrl: ch.imageUrl,
   }));
-  return buildCatalogFromItems(items, Date.now(), true);
+  return buildCatalogFromSheetItems(items, Date.now(), true);
 }
 
 export function readCachedSheetCatalog(): SheetCatalog | null {
@@ -249,10 +281,43 @@ export function readCachedSheetCatalog(): SheetCatalog | null {
     if (!raw) return null;
     const parsed = JSON.parse(raw) as StoredSheetCache;
     if (!Array.isArray(parsed.items) || parsed.items.length === 0) return null;
-    return buildCatalogFromItems(parsed.items, parsed.fetchedAtMs || Date.now(), false);
+    return buildCatalogFromSheetItems(parsed.items, parsed.fetchedAtMs || Date.now(), false);
   } catch {
     return null;
   }
+}
+
+export async function fetchSingleCsvSheetItems(): Promise<SheetFeedItem[]> {
+  const res = await fetchWithCorsFallback(LYDRA_SHEET_CSV_URL);
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const csv = await res.text();
+  return parseLydraSheetCsv(csv);
+}
+
+export async function fetchMultiTabSheetItems(
+  targetRegion: 'ALL' | 'BR' | 'PT' | 'EN' | 'FR'
+): Promise<SheetFeedItem[]> {
+  const targets =
+    targetRegion === 'ALL'
+      ? LYDRA_REGION_TABS
+      : LYDRA_REGION_TABS.filter((entry) => entry.region === targetRegion);
+
+  const settled = await Promise.allSettled(
+    targets.map(async ({ tab, region }) => {
+      const res = await fetchWithCorsFallback(buildSheetTabCsvUrl(tab));
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const csv = await res.text();
+      return parseLydraSheetCsv(csv, region);
+    })
+  );
+
+  const all: SheetFeedItem[] = [];
+  for (const result of settled) {
+    if (result.status === 'fulfilled' && result.value.length > 0) {
+      all.push(...result.value);
+    }
+  }
+  return all;
 }
 
 export async function fetchLydraSheetCatalog(forceRefresh = false): Promise<SheetCatalog> {
@@ -262,10 +327,8 @@ export async function fetchLydraSheetCatalog(forceRefresh = false): Promise<Shee
   }
 
   try {
-    const res = await fetchWithCorsFallback(LYDRA_SHEET_CSV_URL);
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const csv = await res.text();
-    const items = parseLydraSheetCsv(csv);
+    const multiItems = await fetchMultiTabSheetItems('ALL');
+    const items = multiItems.length > 0 ? multiItems : await fetchSingleCsvSheetItems();
     if (items.length === 0) throw new Error('Planilha sem registos válidos');
 
     const now = Date.now();
@@ -275,7 +338,7 @@ export async function fetchLydraSheetCatalog(forceRefresh = false): Promise<Shee
     } catch {
       // Ignore quota errors.
     }
-    return buildCatalogFromItems(items, now, false);
+    return buildCatalogFromSheetItems(items, now, false);
   } catch {
     if (cached) return cached;
     return buildFallbackCatalog();

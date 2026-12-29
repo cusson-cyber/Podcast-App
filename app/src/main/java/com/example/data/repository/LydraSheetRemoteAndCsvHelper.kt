@@ -6,10 +6,15 @@ import com.example.data.model.CuratedFeedItem
 import com.example.data.network.NetworkClient
 import com.example.data.rss.LydraRssResolver
 import com.example.data.rss.UrlSanitizer
+import com.example.feature.discover.DiscoveryRegion
 import okhttp3.Request
+import java.net.URLEncoder
 
 internal object LydraSheetRemoteAndCsvHelper {
     private const val TAG = "LydraSheetRepository"
+
+    fun buildTabCsvUrl(sheetId: String, tabName: String): String =
+        "https://docs.google.com/spreadsheets/d/$sheetId/gviz/tq?tqx=out:csv&sheet=${URLEncoder.encode(tabName, "UTF-8")}"
 
     fun downloadCsv(urlString: String): String {
         val request = Request.Builder()
@@ -92,7 +97,7 @@ internal object LydraSheetRemoteAndCsvHelper {
         }
     }
 
-    fun parseCsvToItems(csvText: String): List<CuratedFeedItem> {
+    fun parseCsvToItems(csvText: String, defaultRegion: String = ""): List<CuratedFeedItem> {
         val rows = parseCsvRows(csvText)
         if (rows.isEmpty()) return emptyList()
 
@@ -108,6 +113,7 @@ internal object LydraSheetRemoteAndCsvHelper {
         val sectionPlacementIdx = headerMap["sectionplacement"] ?: 5
         val rssUrlIdx = headerMap["rssurl"] ?: 6
         val imageUrlIdx = headerMap["imageurl"] ?: headerMap["image"] ?: 7
+        val regionIdx = headerMap["region"] ?: headerMap["regiao"]
 
         val result = mutableListOf<CuratedFeedItem>()
 
@@ -128,6 +134,9 @@ internal object LydraSheetRemoteAndCsvHelper {
                 val podcastName = row.getOrNull(podcastNameIdx)?.trim().orEmpty().ifBlank { "Podcast" }
                 val author = row.getOrNull(authorIdx)?.trim().orEmpty().ifBlank { "Autor" }
                 val sectionPlacement = row.getOrNull(sectionPlacementIdx)?.trim().orEmpty().ifBlank { "curadoria" }
+                val rawRegion = regionIdx?.let { row.getOrNull(it) }.orEmpty()
+                val normalizedRegion = DiscoveryRegion.toSpecificCode(rawRegion)
+                    .ifBlank { DiscoveryRegion.toSpecificCode(defaultRegion) }
 
                 result.add(
                     CuratedFeedItem(
@@ -137,7 +146,8 @@ internal object LydraSheetRemoteAndCsvHelper {
                         author = author,
                         sectionPlacement = sectionPlacement,
                         rssUrl = rssUrl,
-                        imageUrl = imageUrl
+                        imageUrl = imageUrl,
+                        region = normalizedRegion
                     )
                 )
             }.onFailure { e ->

@@ -64,7 +64,8 @@ data class PodcastBackup(
     val autoFollowTranscript: Boolean = true,
     val savedSmartSummaries: Map<String, String> = emptyMap(),
     val archivedEpisodeIds: List<String> = emptyList(),
-    val channelRoutingRules: Map<String, String> = emptyMap()
+    val channelRoutingRules: Map<String, String> = emptyMap(),
+    val discoveryRegion: String? = null
 )
 
 @Keep
@@ -146,7 +147,8 @@ data class PodcastBackupFirestoreDto(
     val autoFollowTranscript: Boolean = true,
     val savedSmartSummaries: Map<String, String> = emptyMap(),
     val archivedEpisodeIds: List<String> = emptyList(),
-    val channelRoutingRules: Map<String, String> = emptyMap()
+    val channelRoutingRules: Map<String, String> = emptyMap(),
+    val discoveryRegion: String? = null
 ) {
     fun toBackup() = PodcastBackup(
         subscribedPodcastIds = subscribedPodcastIds,
@@ -189,7 +191,8 @@ data class PodcastBackupFirestoreDto(
         autoFollowTranscript = autoFollowTranscript,
         savedSmartSummaries = savedSmartSummaries,
         archivedEpisodeIds = archivedEpisodeIds,
-        channelRoutingRules = channelRoutingRules
+        channelRoutingRules = channelRoutingRules,
+        discoveryRegion = discoveryRegion
     )
 }
 
@@ -246,5 +249,6 @@ internal fun PodcastBackup.toFirestoreDto(): PodcastBackupFirestoreDto = Podcast
     autoFollowTranscript = autoFollowTranscript,
     savedSmartSummaries = savedSmartSummaries,
     archivedEpisodeIds = archivedEpisodeIds,
-    channelRoutingRules = channelRoutingRules
+    channelRoutingRules = channelRoutingRules,
+    discoveryRegion = discoveryRegion
 )

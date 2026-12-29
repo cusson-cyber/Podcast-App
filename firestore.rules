@@ -61,7 +61,8 @@ service cloud.firestore {
         (!('lastDeviceId' in data) || data.lastDeviceId == null || (data.lastDeviceId is string && data.lastDeviceId.size() <= 128)) &&
         (!('lastDeviceName' in data) || data.lastDeviceName == null || (data.lastDeviceName is string && data.lastDeviceName.size() <= 100)) &&
         (!('activePlaybackUpdatedAt' in data) || data.activePlaybackUpdatedAt == null || data.activePlaybackUpdatedAt is int) &&
-        (!('activeEpisodeSnapshot' in data) || data.activeEpisodeSnapshot == null || data.activeEpisodeSnapshot is map);
+        (!('activeEpisodeSnapshot' in data) || data.activeEpisodeSnapshot == null || data.activeEpisodeSnapshot is map) &&
+        (!('discoveryRegion' in data) || data.discoveryRegion == null || (data.discoveryRegion is string && data.discoveryRegion in ['ALL', 'BR', 'PT', 'EN', 'FR']));
     }
 
     function isValidPodcastRating(data, podcastId, userId) {
@@ -90,7 +91,8 @@ service cloud.firestore {
           'listeningStats', 'likedShowIds', 'blacklistedShowIds', 'followedCreatorIds',
           'sharedEpisodeIds', 'userBehaviorProfile', 'creationDate', 'smartFolders',
           'smartFolderCrossRefs', 'collectionFolders', 'streakDays', 'lastStreakDateMs',
-          'lastDeviceId', 'lastDeviceName', 'activePlaybackUpdatedAt', 'activeEpisodeSnapshot'
+          'lastDeviceId', 'lastDeviceName', 'activePlaybackUpdatedAt', 'activeEpisodeSnapshot',
+          'discoveryRegion'
         ]) &&
         isValidUserBackup(incoming());
 
@@ -107,7 +109,8 @@ service cloud.firestore {
           'listeningStats', 'likedShowIds', 'blacklistedShowIds', 'followedCreatorIds',
           'sharedEpisodeIds', 'userBehaviorProfile', 'creationDate', 'smartFolders',
           'smartFolderCrossRefs', 'collectionFolders', 'streakDays', 'lastStreakDateMs',
-          'lastDeviceId', 'lastDeviceName', 'activePlaybackUpdatedAt', 'activeEpisodeSnapshot'
+          'lastDeviceId', 'lastDeviceName', 'activePlaybackUpdatedAt', 'activeEpisodeSnapshot',
+          'discoveryRegion'
         ]);
 
       allow delete: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;

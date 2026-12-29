@@ -188,7 +188,8 @@ internal fun buildDiscoverUiState(
     status: DiscoverUiStatusBundle,
     filters: DiscoverViewModel.DiscoverFilters,
     categories: List<String>,
-    subscribedIds: Set<String>
+    subscribedIds: Set<String>,
+    selectedDiscoveryRegion: DiscoveryRegion = DiscoveryRegion.ALL
 ): DiscoverUiState {
     return try {
         if (status.errorMessage != null) {
@@ -200,15 +201,29 @@ internal fun buildDiscoverUiState(
             return DiscoverUiState.Loading
         }
 
-        val filteredChannels = content[0]
-        val recommended = content[1]
+        fun applyRegion(list: List<PodcastChannel>): List<PodcastChannel> {
+            return if (selectedDiscoveryRegion == DiscoveryRegion.ALL) {
+                DiscoveryRegion.interleaveByRegion(
+                    items = list,
+                    regionSelector = { it.region },
+                    keySelector = { AppleDirectorySearchDataSource.normalizeFeedUrlKey(it.feedUrl).ifBlank { it.feedUrl } }
+                )
+            } else {
+                list.filter { ch ->
+                    DiscoveryRegion.fromRaw(ch.region) == selectedDiscoveryRegion
+                }
+            }
+        }
+
+        val filteredChannels = applyRegion(content[0])
+        val recommended = applyRegion(content[1])
         val searchResults = content[2]
-        val curatedRss = content[3]
-        val featured = content[4]
-        val topCharts = content[5]
-        val trending = content[6]
-        val notable = content[7]
-        val destaquesLocais = content[8]
+        val curatedRss = applyRegion(content[3])
+        val featured = applyRegion(content[4])
+        val topCharts = applyRegion(content[5])
+        val trending = applyRegion(content[6])
+        val notable = applyRegion(content[7])
+        val destaquesLocais = applyRegion(content[8])
 
         val existingKeys = HashSet<String>(searchResults.size + 2)
         searchResults.forEach { ch ->
@@ -250,6 +265,7 @@ internal fun buildDiscoverUiState(
             subscribedChannelIds = subscribedIds,
             categories = categories,
             selectedCategory = filters.category,
+            selectedDiscoveryRegion = selectedDiscoveryRegion,
             region = filters.region,
             language = filters.language,
             duration = filters.duration

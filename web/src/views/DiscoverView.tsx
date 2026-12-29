@@ -11,28 +11,40 @@ import { useAppState } from '../services/appState';
 import { useAudioEngine } from '../services/audioEngine';
 import { searchApplePodcasts } from '../services/itunesSearchService';
 import {
+  buildCatalogFromSheetItems,
   buildFallbackCatalog,
-  fetchLydraSheetCatalog,
-  normalizeFeedUrlKey,
-  readCachedSheetCatalog,
   type SheetCatalog,
 } from '../services/lydraSheetService';
+import {
+  fetchCuratedFeedsByRegion,
+  getRegionLabel,
+  getSavedDiscoveryRegion,
+  normalizeDiscoveryRegion,
+  readCachedRegionCatalog,
+  saveDiscoveryRegion,
+} from '../services/curatedRegionService';
+import { loadUserBackup, updateDiscoveryRegionInFirestore } from '../services/syncService';
 import { cacheRecoveredArtwork } from '../services/artworkRecoveryService';
 import { fetchAndParseRss, isSafeHttpUrl } from '../services/rssAndProxy';
 import { isChannelSubscribed } from '../services/subscriptionMatch';
-import type { PodcastChannel } from '../types/models';
+import type { DiscoveryRegion, PodcastChannel } from '../types/models';
 
 interface DiscoverViewProps {
   onOpenChannel: (channel: PodcastChannel) => void;
 }
 
 export function DiscoverView({ onOpenChannel }: DiscoverViewProps) {
-  const { state, toggleSubscribeChannel, importRssFeed, mergeEpisodes, showToast } = useAppState();
+  const { state, user, toggleSubscribeChannel, importRssFeed, mergeEpisodes, showToast } = useAppState();
   const { playEpisode } = useAudioEngine();
 
-  const [catalog, setCatalog] = useState<SheetCatalog>(
-    () => readCachedSheetCatalog() ?? buildFallbackCatalog()
-  );
+  const [selectedRegion, setSelectedRegion] = useState<DiscoveryRegion>(() => getSavedDiscoveryRegion());
+  const [catalog, setCatalog] = useState<SheetCatalog>(() => {
+    const initialRegion = getSavedDiscoveryRegion();
+    return (
+      readCachedRegionCatalog(initialRegion) ??
+      (initialRegion === 'ALL' ? buildFallbackCatalog() : buildCatalogFromSheetItems([], Date.now(), false))
+    );
+  });
   const [refreshing, setRefreshing] = useState(false);
 
   const [isSearchExpanded, setIsSearchExpanded] = useState(false);
@@ -51,16 +63,20 @@ export function DiscoverView({ onOpenChannel }: DiscoverViewProps) {
 
   const [showRssModal, setShowRssModal] = useState(false);
 
-  const syncSpreadsheet = async (force = false) => {
+  const syncCuratedCatalog = async (region: DiscoveryRegion, force = false) => {
     setRefreshing(true);
     try {
-      const next = await fetchLydraSheetCatalog(force);
+      const next = await fetchCuratedFeedsByRegion(region, force);
       setCatalog(next);
       if (force) {
         showToast(
-          next.fromFallback
-            ? 'Catálogo local atualizado.'
-            : `Planilha sincronizada (${next.allChannels.length} podcasts).`
+          next.allChannels.length === 0
+            ? `Nenhum podcast curado encontrado para ${getRegionLabel(region)}.`
+            : next.source === 'firestore'
+              ? `Catálogo atualizado (${next.allChannels.length} podcasts · ${getRegionLabel(region)}).`
+              : next.source === 'sheet'
+                ? `Planilha sincronizada (${next.allChannels.length} podcasts · ${getRegionLabel(region)}).`
+                : 'Catálogo local atualizado.'
         );
       }
     } finally {
@@ -69,8 +85,37 @@ export function DiscoverView({ onOpenChannel }: DiscoverViewProps) {
   };
 
   useEffect(() => {
-    syncSpreadsheet(false);
-  }, []);
+    const cached = readCachedRegionCatalog(selectedRegion);
+    if (cached) setCatalog(cached);
+    setSelectedCat('Todos');
+    syncCuratedCatalog(selectedRegion, false);
+  }, [selectedRegion]);
+
+  useEffect(() => {
+    if (!user?.uid) return;
+    let cancelled = false;
+    loadUserBackup(user.uid)
+      .then((remote) => {
+        if (cancelled || !remote?.discoveryRegion) return;
+        const remoteRegion = normalizeDiscoveryRegion(remote.discoveryRegion);
+        if (remoteRegion !== selectedRegion) {
+          saveDiscoveryRegion(remoteRegion);
+          setSelectedRegion(remoteRegion);
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [user?.uid]);
+
+  const handleSelectRegion = (nextRegion: DiscoveryRegion) => {
+    saveDiscoveryRegion(nextRegion);
+    setSelectedRegion(nextRegion);
+    if (user?.uid) {
+      updateDiscoveryRegionInFirestore(user.uid, nextRegion).catch(() => undefined);
+    }
+  };
 
   const isSub = (ch: PodcastChannel) => isChannelSubscribed(state.subscribedChannels, ch);
 
@@ -276,6 +321,7 @@ export function DiscoverView({ onOpenChannel }: DiscoverViewProps) {
         isSearchExpanded={isSearchExpanded}
         query={query}
         country={country}
+        selectedRegion={selectedRegion}
         viewMode={viewMode}
         refreshing={refreshing}
         onExpandSearch={() => setIsSearchExpanded(true)}
@@ -285,8 +331,9 @@ export function DiscoverView({ onOpenChannel }: DiscoverViewProps) {
         }}
         onQueryChange={setQuery}
         onCountryChange={setCountry}
+        onSelectRegion={handleSelectRegion}
         onToggleViewMode={() => setViewMode((m) => (m === 'grid' ? 'list' : 'grid'))}
-        onRefresh={() => syncSpreadsheet(true)}
+        onRefresh={() => syncCuratedCatalog(selectedRegion, true)}
         onOpenRssModal={() => setShowRssModal(true)}
         onPasteRssClick={handlePasteRssClick}
       />
@@ -327,6 +374,12 @@ export function DiscoverView({ onOpenChannel }: DiscoverViewProps) {
             onSelect={setSelectedCat}
             onShowAll={() => setShowAllCats(true)}
           />
+
+          {catalog.allChannels.length === 0 && !refreshing && (
+            <div className="card" style={{ textAlign: 'center', padding: 24, color: 'var(--text-secondary)', fontSize: 13 }}>
+              Nenhum podcast curado encontrado para {getRegionLabel(selectedRegion)}.
+            </div>
+          )}
 
           {renderHorizontalSection(
             selectedCat === 'Todos' ? 'Curadoria em Destaque' : `Curadoria para ${selectedCat}`,

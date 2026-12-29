@@ -9,6 +9,7 @@ import {
 } from 'firebase/firestore';
 import type {
   ActiveEpisodeSnapshot,
+  DiscoveryRegion,
   PodcastChannel,
   PodcastEpisode,
   RadioStation,
@@ -172,6 +173,15 @@ function buildFirestoreUserDoc(payload: UserBackupPayload): Record<string, unkno
     lastDeviceId: String(payload.lastDeviceId || 'lydra-web-pwa').slice(0, 128),
     lastDeviceName: String(payload.lastDeviceName || 'Lydra Web').slice(0, 100),
   };
+  if (
+    payload.discoveryRegion === 'ALL' ||
+    payload.discoveryRegion === 'BR' ||
+    payload.discoveryRegion === 'PT' ||
+    payload.discoveryRegion === 'EN' ||
+    payload.discoveryRegion === 'FR'
+  ) {
+    cleanDoc.discoveryRegion = payload.discoveryRegion;
+  }
   return cleanDoc;
 }
 
@@ -219,6 +229,19 @@ export async function saveUserBackup(uid: string, payload: UserBackupPayload): P
   const fb = ensureFirebase();
   if (!fb) return;
   await setDoc(doc(fb.db, 'users', uid), buildFirestoreUserDoc(payload), { merge: true });
+}
+
+export async function updateDiscoveryRegionInFirestore(
+  uid: string,
+  region: DiscoveryRegion
+): Promise<void> {
+  const fb = ensureFirebase();
+  if (!fb || !uid) return;
+  await setDoc(
+    doc(fb.db, 'users', uid),
+    { discoveryRegion: region, lastUpdated: Date.now() },
+    { merge: true }
+  );
 }
 
 function parseCuratedRadios(

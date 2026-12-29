@@ -119,6 +119,33 @@ class CloudSyncRepository(
         }
     }
 
+    suspend fun updateDiscoveryRegion(regionCode: String) {
+        val userId = auth?.currentUser?.uid ?: return
+        val docPath = "users/$userId"
+        val cleanCode = if (regionCode in setOf("ALL", "BR", "PT", "EN", "FR")) regionCode else "ALL"
+        withContext(Dispatchers.IO) {
+            val now = System.currentTimeMillis()
+            UserPreferencesRepository(context).saveLastUpdated(now)
+            try {
+                firestore?.collection("users")?.document(userId)
+                    ?.update(mapOf("discoveryRegion" to cleanCode, "lastUpdated" to now))
+                    ?.await()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                try {
+                    firestore?.collection("users")?.document(userId)
+                        ?.set(mapOf("discoveryRegion" to cleanCode, "lastUpdated" to now), SetOptions.merge())
+                        ?.await()
+                } catch (e2: CancellationException) {
+                    throw e2
+                } catch (e2: Exception) {
+                    handleFirestoreError(e2, OperationType.UPDATE, docPath)
+                }
+            }
+        }
+    }
+
     suspend fun createBackupPayload(): PodcastBackup =
         CloudBackupSyncCoordinator.buildBackupPayload(context, db)
 

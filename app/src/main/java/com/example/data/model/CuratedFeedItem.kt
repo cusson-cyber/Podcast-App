@@ -21,5 +21,6 @@ data class CuratedFeedItem(
     val author: String,
     val sectionPlacement: String,
     val rssUrl: String,
-    val imageUrl: String = ""
+    val imageUrl: String = "",
+    val region: String = ""
 )
