@@ -6,10 +6,8 @@ import { generateEpisodeSummary } from '../services/byokAiClient';
 import { hasAnyByokKey } from '../services/byokVault';
 import { getCachedSummary, saveCachedSummary } from '../services/offlineStore';
 import { fetchExternalChaptersJson, formatDurationMs } from '../services/rssAndProxy';
-import {
-  formatTranscriptForContext,
-  resolveCreatorTranscript,
-} from '../services/transcriptEngine';
+import { PlayerTranscriptPanel } from './PlayerTranscriptPanel';
+import { formatTranscriptForContext } from '../services/transcriptEngine';
 import type {
   EpisodeChapter,
   EpisodeSmartSummary,
@@ -35,7 +33,7 @@ export function ForYouCardInlineDrawer({
   onOpenSettings,
 }: ForYouCardInlineDrawerProps) {
   const { showToast } = useAppState();
-  const { currentItem, playEpisode, seekToMs } = useAudioEngine();
+  const { currentItem, positionMs, playEpisode, seekToMs } = useAudioEngine();
 
   const [mode, setMode] = useState<ForYouDrawerMode>(initialMode);
   const [chapters, setChapters] = useState<EpisodeChapter[]>(episode.chapters ?? []);
@@ -50,9 +48,8 @@ export function ForYouCardInlineDrawer({
   useEffect(() => {
     let active = true;
     setChapters(episode.chapters ?? []);
-    resolveCreatorTranscript(episode).then((tr) => {
-      if (active && tr) setTranscript(tr);
-    });
+    setTranscript(null);
+    setSummary(null);
     if (episode.chaptersUrl) {
       fetchExternalChaptersJson(episode.chaptersUrl).then((ext) => {
         if (active && ext.length > 0) setChapters(ext);
@@ -165,33 +162,21 @@ export function ForYouCardInlineDrawer({
       )}
 
       {mode === 'transcript' && (
-        <div style={{ display: 'grid', gap: 6, maxHeight: 160, overflowY: 'auto' }}>
-          {!transcript || transcript.cues.length === 0 ? (
-            <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
-              Nenhuma transcrição nativa disponível no RSS. Abra o episódio para transcrever com a sua chave IA.
-            </div>
-          ) : (
-            transcript.cues.slice(0, 20).map((cue) => (
-              <button
-                key={cue.index}
-                type="button"
-                onClick={() => seekTo(cue.startMs)}
-                style={{
-                  textAlign: 'left',
-                  fontSize: 12,
-                  lineHeight: 1.4,
-                  color: 'var(--text-secondary)',
-                  padding: '3px 0',
-                }}
-              >
-                <strong className="tabular" style={{ color: 'var(--primary)', marginRight: 6 }}>
-                  {formatDurationMs(cue.startMs)}
-                </strong>
-                {cue.text}
-              </button>
-            ))
-          )}
-        </div>
+        <PlayerTranscriptPanel
+          episode={episode}
+          enabled={mode === 'transcript'}
+          positionMs={
+            currentItem?.kind === 'episode' && currentItem.episode.id === episode.id
+              ? positionMs
+              : -1
+          }
+          externalTranscript={transcript}
+          maxHeight={180}
+          onSeekToMs={seekTo}
+          onOpenSettings={onOpenSettings}
+          onTranscriptChange={setTranscript}
+          onToast={showToast}
+        />
       )}
 
       {mode === 'summary' && (

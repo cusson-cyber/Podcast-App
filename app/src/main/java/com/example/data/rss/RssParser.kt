@@ -103,6 +103,7 @@ class RssParser {
             var rawNotesForTranscript = ""
             var transcriptUrl = ""
             var transcriptTypePriority = -1
+            var transcriptLang = ""
             var chaptersUrl = ""
             var chaptersPriority = -1
             val inlineChapters = mutableListOf<EpisodeChapter>()
@@ -127,6 +128,7 @@ class RssParser {
                                 rawNotesForTranscript = ""
                                 transcriptUrl = ""
                                 transcriptTypePriority = -1
+                                transcriptLang = ""
                                 chaptersUrl = ""
                                 chaptersPriority = -1
                                 inlineChapters.clear()
@@ -237,10 +239,15 @@ class RssParser {
                                 if (insideItem) {
                                     val cleanUrl = UrlSanitizer.sanitizeUrl(xpp.getAttributeValue(null, "url"))
                                     val typeAttr = (xpp.getAttributeValue(null, "type") ?: "").lowercase()
-                                    val priority = RssParsingHelpers.transcriptPriority(typeAttr)
-                                    if (cleanUrl.isNotBlank() && priority >= transcriptTypePriority) {
+                                    val langAttr = xpp.getAttributeValue(null, "language") ?: ""
+                                    val priority = RssParsingHelpers.transcriptPriority(typeAttr, cleanUrl)
+                                    if (cleanUrl.isNotBlank() && RssParsingHelpers.shouldReplaceTranscript(
+                                            priority, langAttr, transcriptTypePriority, transcriptLang, feedLanguage
+                                        )
+                                    ) {
                                         transcriptUrl = cleanUrl
                                         transcriptTypePriority = priority
+                                        transcriptLang = langAttr
                                     }
                                 }
                             }

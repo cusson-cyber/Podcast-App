@@ -329,8 +329,8 @@ class CastViewModel(application: Application) : AndroidViewModel(application) {
     val relatedInsights: StateFlow<Map<String, RelatedEpisodeInsights>> = transcriptDelegate.relatedInsights
     val isLoadingRelated: StateFlow<String?> = transcriptDelegate.isLoadingRelated
 
-    fun generateTranscript(episode: PodcastEpisode, forceRefresh: Boolean = false, bypassDataSaver: Boolean = false) =
-        transcriptDelegate.generateTranscript(episode, forceRefresh, bypassDataSaver)
+    fun generateTranscript(episode: PodcastEpisode, forceRefresh: Boolean = false, bypassDataSaver: Boolean = false, creatorOnly: Boolean = false) =
+        transcriptDelegate.generateTranscript(episode, forceRefresh, bypassDataSaver, creatorOnly)
     fun cancelTranscript(episodeId: String) = transcriptDelegate.cancelTranscript(episodeId)
     fun dismissTranscriptDataSaverPrompt(episodeId: String) = transcriptDelegate.dismissDataSaverConfirm(episodeId)
     fun summarizeTranscriptWithGemini(episode: PodcastEpisode) = transcriptDelegate.summarizeTranscriptWithGemini(episode)

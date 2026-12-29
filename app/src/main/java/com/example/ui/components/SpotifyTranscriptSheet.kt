@@ -385,11 +385,7 @@ fun SpotifyTranscriptContent(
                             Icon(Icons.Default.TextFields, contentDescription = null, tint = CleanOutline, modifier = Modifier.size(56.dp))
                             val isNoKeyState = transcriptStatus == AiLoadStatus.NO_KEY || (!hasRssTranscript && !hasAiKey)
                             Text(
-                                text = transcriptError ?: when {
-                                    hasRssTranscript -> "Transcrição do criador disponível no feed (custo zero)."
-                                    hasAiKey -> "Transcreva o episódio completo com a sua chave API pessoal para acompanhar cada frase em sincronia."
-                                    else -> "Este episódio não tem transcrição do criador. Adicione a sua chave pessoal (Gemini, OpenAI ou Groq) em Definições para transcrever com IA."
-                                },
+                                text = transcriptEmptyStateMessage(transcriptError, hasRssTranscript),
                                 fontSize = 14.sp,
                                 lineHeight = 20.sp,
                                 color = if (!transcriptError.isNullOrBlank() && !isNoKeyState) CleanLiveRed else CleanTextSecondary,
@@ -403,11 +399,7 @@ fun SpotifyTranscriptContent(
                                 modifier = Modifier.heightIn(min = 48.dp).testTag("spotify_transcript_generate_btn")
                             ) {
                                 Text(
-                                    text = when {
-                                        !transcriptError.isNullOrBlank() -> "Tentar Novamente"
-                                        hasRssTranscript -> "Carregar Transcrição do Criador"
-                                        else -> "Transcrever Episódio Completo"
-                                    },
+                                    text = transcriptPrimaryButtonLabel(transcriptError, hasRssTranscript),
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 14.sp
                                 )

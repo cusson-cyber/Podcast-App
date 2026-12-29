@@ -2,7 +2,7 @@ import type { EpisodeTranscript, PodcastEpisode, TranscriptCue } from '../types/
 import { getActiveByokEntry } from './byokVault';
 import { transcribeAudioChunk } from './byokAiClient';
 import { getAudioBlob, getCachedTranscript, saveCachedTranscript } from './offlineStore';
-import { fetchWithCorsFallback, isSafeHttpUrl } from './rssAndProxy';
+import { fetchWithCorsFallback, isSafeHttpUrl, stripHtmlToText } from './rssAndProxy';
 
 function parseTimestampToMs(raw: string): number {
   const cleaned = raw.trim().replace(',', '.');
@@ -15,7 +15,10 @@ function parseTimestampToMs(raw: string): number {
 
 export function parseVttOrSrt(raw: string): TranscriptCue[] {
   const cues: TranscriptCue[] = [];
-  const normalized = raw.replace(/\r/g, '').replace(/^WEBVTT[^\n]*\n+/i, '');
+  const normalized = raw
+    .replace(/^\uFEFF/, '')
+    .replace(/\r\n?/g, '\n')
+    .replace(/^WEBVTT[^\n]*\n+/i, '');
   const blocks = normalized.split(/\n{2,}/);
   let idx = 0;
 
@@ -25,29 +28,51 @@ export function parseVttOrSrt(raw: string): TranscriptCue[] {
       .map((l) => l.trim())
       .filter(Boolean);
     if (lines.length < 2) continue;
+    const head = lines[0].toUpperCase();
+    if (
+      head.startsWith('NOTE') ||
+      head.startsWith('STYLE') ||
+      head.startsWith('REGION') ||
+      head.startsWith('KIND:') ||
+      head.startsWith('LANGUAGE:')
+    ) {
+      continue;
+    }
 
     const timeLineIdx = lines.findIndex((l) => l.includes('-->'));
     if (timeLineIdx === -1) continue;
-    const [startRaw, endRaw] = lines[timeLineIdx].split('-->').map((s) => s.trim().split(' ')[0]);
-    const text = lines
-      .slice(timeLineIdx + 1)
-      .join(' ')
-      .replace(/<[^>]+>/g, '')
-      .trim();
-    if (!text) continue;
+    const timeParts = lines[timeLineIdx].split('-->');
+    if (timeParts.length < 2) continue;
+    const startRaw = timeParts[0].trim().split(/\s+/)[0];
+    const endRaw = timeParts[1].trim().split(/\s+/)[0];
 
+    const rawText = lines.slice(timeLineIdx + 1).join(' ');
+    const voiceMatch = rawText.match(/^<v(?:\.[^>\s]+)*\s+([^>]+)>(.*)$/i);
     let speaker: string | undefined;
-    let cleanText = text;
-    const spMatch = text.match(/^([A-Za-zÀ-ÿ0-9 ._-]{2,28}):\s+(.+)$/);
-    if (spMatch) {
-      speaker = spMatch[1].trim();
-      cleanText = spMatch[2].trim();
+    let body = rawText;
+    if (voiceMatch) {
+      speaker = voiceMatch[1].trim();
+      body = voiceMatch[2].replace(/<\/v>/gi, '').trim();
     }
 
+    const cleanTags = body.replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim();
+    if (!cleanTags) continue;
+
+    let cleanText = cleanTags;
+    if (!speaker) {
+      const spMatch = cleanTags.match(/^([A-Za-zÀ-ÿ0-9 ._-]{2,28}):\s+(.+)$/);
+      if (spMatch) {
+        speaker = spMatch[1].trim();
+        cleanText = spMatch[2].trim();
+      }
+    }
+
+    const startMs = parseTimestampToMs(startRaw);
+    const parsedEndMs = parseTimestampToMs(endRaw);
     cues.push({
       index: idx++,
-      startMs: parseTimestampToMs(startRaw),
-      endMs: parseTimestampToMs(endRaw),
+      startMs,
+      endMs: parsedEndMs >= startMs ? parsedEndMs : startMs + 4000,
       speaker,
       text: cleanText,
     });
@@ -98,15 +123,20 @@ export function parseCreatorTranscript(
   durationMs: number
 ): { cues: TranscriptCue[]; hasExactTimestamps: boolean } {
   const t = (mimeType ?? '').toLowerCase();
-  if (t.includes('json') || raw.trim().startsWith('{')) {
+  const trimmed = raw.trim();
+  if (t.includes('json') || trimmed.startsWith('{')) {
     const cues = parseTranscriptJson(raw);
     if (cues.length > 0) return { cues, hasExactTimestamps: true };
   }
-  if (t.includes('vtt') || t.includes('srt') || raw.includes('-->')) {
+  if (t.includes('vtt') || t.includes('srt') || t.includes('subrip') || raw.includes('-->')) {
     const cues = parseVttOrSrt(raw);
     if (cues.length > 0) return { cues, hasExactTimestamps: true };
   }
-  return { cues: parsePlainTextTranscript(raw, durationMs), hasExactTimestamps: false };
+  const plainInput =
+    t.includes('html') || /<\/?(?:p|div|br|html|body|article|section)\b/i.test(trimmed)
+      ? stripHtmlToText(raw)
+      : raw;
+  return { cues: parsePlainTextTranscript(plainInput, durationMs), hasExactTimestamps: false };
 }
 
 export async function resolveCreatorTranscript(
@@ -115,7 +145,7 @@ export async function resolveCreatorTranscript(
 ): Promise<EpisodeTranscript | null> {
   const cached = await getCachedTranscript(episode.id);
   if (cached && cached.cues.length > 0) {
-    return { ...cached, source: 'CACHED', status: 'READY' };
+    return { ...cached, status: 'READY' };
   }
   if (!episode.transcriptUrl || !isSafeHttpUrl(episode.transcriptUrl)) {
     return null;
@@ -134,7 +164,7 @@ export async function resolveCreatorTranscript(
       episodeId: episode.id,
       source: 'AUTHOR_RSS',
       status: 'READY',
-      language: episode.language || 'PT',
+      language: episode.transcriptLanguage || episode.language || 'PT',
       hasExactTimestamps,
       cues,
     };

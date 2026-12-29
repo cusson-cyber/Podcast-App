@@ -252,6 +252,8 @@ internal fun EpisodeDetailBodySections(
         val hasCreatorTranscript = episode.transcriptUrl.isNotBlank() ||
             com.example.data.rss.CreatorTranscriptLinkExtractor.extractBestUrlFromShowNotes(episode.description).isNotBlank()
         var showSpotifyTranscript by androidx.compose.runtime.remember(episode.id) { androidx.compose.runtime.mutableStateOf(false) }
+        var showByokForTranscript by androidx.compose.runtime.remember(episode.id) { androidx.compose.runtime.mutableStateOf(false) }
+        var autoFetchedRss by androidx.compose.runtime.remember(episode.id) { androidx.compose.runtime.mutableStateOf(false) }
         val seekHandler: (Long) -> Unit = { ms ->
             if (isCurrentActive) viewModel.seekToMs(ms.toInt())
             else viewModel.playEpisode(episode, forceFull = true, initialPosition = ms)
@@ -282,7 +284,10 @@ internal fun EpisodeDetailBodySections(
             isLoadingRelated = isLoadingRelated,
             waitingListIds = waitingListIds,
             onGenerateSummary = { force -> viewModel.transcriptDelegate.generateEpisodeSummary(episode, forceRefresh = force, chapters = episodeChapters) },
-            onGenerateTranscript = { viewModel.generateTranscript(episode) },
+            onGenerateTranscript = {
+                if (!hasCreatorTranscript && !hasAiKey) showByokForTranscript = true
+                else viewModel.generateTranscript(episode)
+            },
             onSummarizeTranscript = { viewModel.summarizeTranscriptWithGemini(episode) },
             onLoadRelated = { force -> viewModel.loadRelatedInsights(episode, forceRefresh = force) },
             onOpenChannel = { ch ->
@@ -323,6 +328,12 @@ internal fun EpisodeDetailBodySections(
             val liveDurMs = com.example.core.player.PlaybackManager.totalDurationMs.collectAsStateWithLifecycle().value
             val livePlaying = com.example.core.player.PlaybackManager.isPlaying.collectAsStateWithLifecycle().value
             val aiCredStatus = viewModel.aiCredentialStatus.collectAsStateWithLifecycle().value
+            androidx.compose.runtime.LaunchedEffect(episode.id, hasCreatorTranscript) {
+                if (!autoFetchedRss && hasCreatorTranscript && structuredTranscripts[episode.id] == null && !isTranscribing) {
+                    autoFetchedRss = true
+                    viewModel.generateTranscript(episode, creatorOnly = true)
+                }
+            }
             com.example.ui.components.SpotifyTranscriptSheet(
                 episodeTitle = episode.title,
                 creatorName = episode.creatorName,
@@ -351,12 +362,28 @@ internal fun EpisodeDetailBodySections(
                     if (isCurrentActive) viewModel.togglePlayPause()
                     else viewModel.playEpisode(episode, forceFull = true)
                 },
-                onGenerateTranscript = { viewModel.generateTranscript(episode) },
+                onGenerateTranscript = {
+                    if (!hasCreatorTranscript && !aiCredStatus.hasAnyAsrCredential) {
+                        showByokForTranscript = true
+                    } else {
+                        viewModel.generateTranscript(episode)
+                    }
+                },
                 onRegenerateTranscript = { viewModel.generateTranscript(episode, forceRefresh = true) },
                 onCancelTranscript = { viewModel.cancelTranscript(episode.id) },
                 onConfirmMeteredTranscript = { viewModel.generateTranscript(episode, bypassDataSaver = true) },
                 onDismissMeteredTranscript = { viewModel.dismissTranscriptDataSaverPrompt(episode.id) },
                 onDismiss = { showSpotifyTranscript = false }
+            )
+        }
+        if (showByokForTranscript) {
+            com.example.ui.components.GeminiByokConfigDialog(
+                viewModel = viewModel,
+                onDismiss = { showByokForTranscript = false },
+                onConfiguredAndContinue = {
+                    showByokForTranscript = false
+                    viewModel.generateTranscript(episode)
+                }
             )
         }
         Spacer(modifier = Modifier.height(28.dp))

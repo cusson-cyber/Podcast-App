@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import {
   ArrowDown,
   ArrowLeft,
@@ -13,6 +13,7 @@ import {
   X,
 } from 'lucide-react';
 import { PlayerBookmarksPanel } from './PlayerBookmarksPanel';
+import { PlayerTranscriptPanel } from './PlayerTranscriptPanel';
 import { useAppState } from '../services/appState';
 import { useAudioEngine } from '../services/audioEngine';
 import {
@@ -23,11 +24,7 @@ import {
 import { DEFAULT_TOOLBAR_ACTIONS } from '../services/appStateHelpers';
 import { getCachedSummary, saveCachedSummary } from '../services/offlineStore';
 import { formatDurationMs } from '../services/rssAndProxy';
-import {
-  formatTranscriptForContext,
-  resolveCreatorTranscript,
-  runProgressiveByokTranscription,
-} from '../services/transcriptEngine';
+import { formatTranscriptForContext } from '../services/transcriptEngine';
 import type {
   EpisodeChapter,
   EpisodeSmartSummary,
@@ -99,24 +96,17 @@ export function PlayerInlineTools({
   const [newPlaylistName, setNewPlaylistName] = useState('');
   const [dragQueueIdx, setDragQueueIdx] = useState<number | null>(null);
   const [dragToolIdx, setDragToolIdx] = useState<number | null>(null);
-  const abortRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
     setChapters(episode?.chapters ?? []);
     setSummary(null);
     setTranscript(null);
     setQaAnswer('');
-    abortRef.current?.abort();
     if (!episode) return;
     getCachedSummary(episode.id).then((cached) => {
       if (cached) setSummary(cached);
     });
-    resolveCreatorTranscript(episode).then((tr) => {
-      if (tr) setTranscript(tr);
-    });
   }, [episode]);
-
-  useEffect(() => () => abortRef.current?.abort(), []);
 
   if (panel === 'none') return null;
 
@@ -169,27 +159,6 @@ export function PlayerInlineTools({
       showToast(err instanceof Error ? err.message : 'Configure a chave de IA em Definições.');
     } finally {
       setBusy(false);
-    }
-  };
-
-  const handleTranscribe = async () => {
-    if (!episode) return;
-    abortRef.current?.abort();
-    const ctrl = new AbortController();
-    abortRef.current = ctrl;
-    try {
-      await runProgressiveByokTranscription(
-        episode,
-        (next) => {
-          setTranscript(next);
-          if (next.status === 'NO_KEY') {
-            showToast('Adicione uma chave BYOK em Definições para transcrever.');
-          }
-        },
-        ctrl.signal
-      );
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Falha na transcrição.');
     }
   };
 
@@ -270,36 +239,17 @@ export function PlayerInlineTools({
       )}
 
       {panel === 'transcript' && episode && (
-        <>
-          <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
-            <button type="button" className="btn-secondary" style={{ minHeight: 38 }} onClick={handleTranscribe}>
-              <Sparkles size={14} color="var(--ai)" /> Transcrever (BYOK)
-            </button>
-            <button type="button" className="btn-secondary" style={{ minHeight: 38 }} onClick={onOpenSettings}>
-              Chaves IA
-            </button>
-          </div>
-          {transcript?.cues?.length ? (
-            transcript.cues.slice(0, 80).map((cue) => (
-              <button
-                key={cue.index}
-                type="button"
-                className="btn-secondary"
-                style={{ minHeight: 40, justifyContent: 'flex-start', textAlign: 'left', height: 'auto', padding: '8px 10px' }}
-                onClick={() => seekToMs(cue.startMs)}
-              >
-                <span className="tabular" style={{ color: 'var(--primary)', fontSize: 11, fontWeight: 800 }}>
-                  {formatDurationMs(cue.startMs)}
-                </span>
-                <span style={{ fontSize: 12, lineHeight: 1.4 }}>{cue.text}</span>
-              </button>
-            ))
-          ) : (
-            <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
-              Sem transcrição carregada ainda. Inicie com a sua chave BYOK.
-            </div>
-          )}
-        </>
+        <PlayerTranscriptPanel
+          episode={episode}
+          enabled={panel === 'transcript'}
+          positionMs={positionMs}
+          externalTranscript={transcript}
+          maxHeight={230}
+          onSeekToMs={seekToMs}
+          onOpenSettings={onOpenSettings}
+          onTranscriptChange={setTranscript}
+          onToast={showToast}
+        />
       )}
 
       {panel === 'summary' && episode && (

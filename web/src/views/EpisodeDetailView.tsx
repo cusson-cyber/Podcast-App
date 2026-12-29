@@ -20,11 +20,7 @@ import { useAudioEngine } from '../services/audioEngine';
 import { generateEpisodeChapters, generateEpisodeSummary } from '../services/byokAiClient';
 import { hasAnyByokKey } from '../services/byokVault';
 import { fetchExternalChaptersJson } from '../services/rssAndProxy';
-import {
-  formatTranscriptForContext,
-  resolveCreatorTranscript,
-  runProgressiveByokTranscription,
-} from '../services/transcriptEngine';
+import { formatTranscriptForContext } from '../services/transcriptEngine';
 import type {
   EpisodeChapter,
   EpisodeSmartSummary,
@@ -94,9 +90,6 @@ export function EpisodeDetailView({
     setChapters(episode.chapters ?? []);
     setDetailError('');
 
-    resolveCreatorTranscript(episode, ctrl.signal).then((found) => {
-      if (!ctrl.signal.aborted && found) setTranscript(found);
-    });
     if (episode.chaptersUrl) {
       fetchExternalChaptersJson(episode.chaptersUrl).then((ext) => {
         if (!ctrl.signal.aborted && ext.length > 0) setChapters(ext);
@@ -165,27 +158,6 @@ export function EpisodeDetailView({
       setDetailError(err instanceof Error ? err.message : 'Erro ao gerar capítulos.');
     } finally {
       setAiBusy(false);
-    }
-  };
-
-  const handleStartProgressiveTranscription = async () => {
-    if (!hasAnyByokKey()) return onOpenSettings();
-    abortRef.current?.abort();
-    const ctrl = new AbortController();
-    abortRef.current = ctrl;
-    setDetailError('');
-    try {
-      await runProgressiveByokTranscription(
-        episode,
-        (partial) => {
-          if (!ctrl.signal.aborted) setTranscript(partial);
-        },
-        ctrl.signal
-      );
-    } catch (err) {
-      if (!ctrl.signal.aborted) {
-        setDetailError(err instanceof Error ? err.message : 'Falha na transcrição progressiva.');
-      }
     }
   };
 
@@ -349,6 +321,8 @@ export function EpisodeDetailView({
       )}
 
       <EpisodeDetailSections
+        episode={episode}
+        positionMs={isThisCurrent ? positionMs : -1}
         summary={summary}
         chapters={chapters}
         bookmarks={epBookmarks}
@@ -356,9 +330,11 @@ export function EpisodeDetailView({
         aiBusy={aiBusy}
         onGenerateSummary={handleGenerateSummary}
         onGenerateChapters={handleGenerateChapters}
-        onStartTranscription={handleStartProgressiveTranscription}
+        onTranscriptChange={setTranscript}
+        onOpenSettings={onOpenSettings}
         onAddBookmark={(note) => addBookmark(episode, isThisCurrent ? positionMs : 0, note)}
         onTapSeek={handleTapSeek}
+        onToast={showToast}
       />
 
       {showExport && (

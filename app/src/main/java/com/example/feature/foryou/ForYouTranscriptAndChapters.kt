@@ -13,6 +13,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.core.player.PlaybackManager
 import com.example.data.repository.TranscriptSyncPreferences
 import com.example.ui.components.EpisodeChaptersSheet
+import com.example.ui.components.GeminiByokConfigDialog
 import com.example.ui.components.SpotifyTranscriptSheet
 import com.example.ui.viewmodel.CastViewModel
 
@@ -86,6 +87,14 @@ internal fun ForYouTranscriptAndChaptersHost(
         com.example.data.rss.CreatorTranscriptLinkExtractor.extractBestUrlFromShowNotes(rec.description).isNotBlank()
 
     if (state.showTranscript) {
+        var showByokForTranscript by remember(rec.id) { mutableStateOf(false) }
+        var autoFetchedRss by remember(rec.id) { mutableStateOf(false) }
+        LaunchedEffect(rec.id, hasCreatorTranscript) {
+            if (!autoFetchedRss && hasCreatorTranscript && structuredTranscripts[rec.id] == null && isTranscribingId != rec.id) {
+                autoFetchedRss = true
+                viewModel.generateTranscript(episode, creatorOnly = true)
+            }
+        }
         SpotifyTranscriptSheet(
             episodeTitle = rec.title,
             creatorName = rec.author,
@@ -111,7 +120,13 @@ internal fun ForYouTranscriptAndChaptersHost(
             },
             onSeekToMs = { targetMs -> onJumpToKeyMoment(rec, targetMs) },
             onTogglePlayPause = { viewModel.toggleForYouPreviewPlayPause(episode) },
-            onGenerateTranscript = { viewModel.generateTranscript(episode) },
+            onGenerateTranscript = {
+                if (!hasCreatorTranscript && !aiCredentialStatus.hasAnyAsrCredential) {
+                    showByokForTranscript = true
+                } else {
+                    viewModel.generateTranscript(episode)
+                }
+            },
             onRegenerateTranscript = { viewModel.generateTranscript(episode, forceRefresh = true) },
             onCancelTranscript = { viewModel.cancelTranscript(rec.id) },
             onConfirmMeteredTranscript = { viewModel.generateTranscript(episode, bypassDataSaver = true) },
@@ -119,6 +134,16 @@ internal fun ForYouTranscriptAndChaptersHost(
             onOpenChapters = { state.openChapters() },
             onDismiss = { state.showTranscript = false }
         )
+        if (showByokForTranscript) {
+            GeminiByokConfigDialog(
+                viewModel = viewModel,
+                onDismiss = { showByokForTranscript = false },
+                onConfiguredAndContinue = {
+                    showByokForTranscript = false
+                    viewModel.generateTranscript(episode)
+                }
+            )
+        }
     }
 
     if (state.showChapters) {

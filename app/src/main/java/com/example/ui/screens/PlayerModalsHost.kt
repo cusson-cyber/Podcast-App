@@ -5,7 +5,11 @@ import android.widget.Toast
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.SheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.database.Bookmark
@@ -17,6 +21,7 @@ import com.example.ui.components.BookmarkEditorDialog
 import com.example.ui.components.EpisodeBookmarksSheet
 import com.example.ui.components.EpisodeChaptersSheet
 import com.example.ui.components.EpisodeQaBottomSheet
+import com.example.ui.components.GeminiByokConfigDialog
 import com.example.ui.components.SpotifyTranscriptSheet
 import com.example.ui.viewmodel.CastViewModel
 
@@ -107,8 +112,16 @@ internal fun PlayerModalsHost(
         val aiCredStatus by viewModel.aiCredentialStatus.collectAsStateWithLifecycle()
         val effectiveDurMs = if (isCurrentEpisodeActive && activeTotalDurMs > 0L) activeTotalDurMs else episode.fullDurationMs
         val effectivePosMs = if (isCurrentEpisodeActive) activePosMs else (displayProgress * effectiveDurMs.coerceAtLeast(1L)).toLong()
+        var showByokForTranscript by remember(episode.id) { mutableStateOf(false) }
+        var autoFetchedRss by remember(episode.id) { mutableStateOf(false) }
         val hasCreatorTranscript = episode.transcriptUrl.isNotBlank() ||
             com.example.data.rss.CreatorTranscriptLinkExtractor.extractBestUrlFromShowNotes(episode.description).isNotBlank()
+        LaunchedEffect(episode.id, hasCreatorTranscript) {
+            if (!autoFetchedRss && hasCreatorTranscript && structuredTranscripts[episode.id] == null && isTranscribing != episode.id) {
+                autoFetchedRss = true
+                viewModel.generateTranscript(episode, creatorOnly = true)
+            }
+        }
         SpotifyTranscriptSheet(
             episodeTitle = episode.title,
             creatorName = episode.creatorName,
@@ -140,13 +153,29 @@ internal fun PlayerModalsHost(
                 if (isCurrentEpisodeActive) viewModel.togglePlayPause()
                 else viewModel.playEpisode(episode, forceFull = true)
             },
-            onGenerateTranscript = { viewModel.generateTranscript(episode) },
+            onGenerateTranscript = {
+                if (!hasCreatorTranscript && !aiCredStatus.hasAnyAsrCredential) {
+                    showByokForTranscript = true
+                } else {
+                    viewModel.generateTranscript(episode)
+                }
+            },
             onRegenerateTranscript = { viewModel.generateTranscript(episode, forceRefresh = true) },
             onCancelTranscript = { viewModel.cancelTranscript(episode.id) },
             onConfirmMeteredTranscript = { viewModel.generateTranscript(episode, bypassDataSaver = true) },
             onDismissMeteredTranscript = { viewModel.dismissTranscriptDataSaverPrompt(episode.id) },
             onDismiss = onDismissTranscript
         )
+        if (showByokForTranscript) {
+            GeminiByokConfigDialog(
+                viewModel = viewModel,
+                onDismiss = { showByokForTranscript = false },
+                onConfiguredAndContinue = {
+                    showByokForTranscript = false
+                    viewModel.generateTranscript(episode)
+                }
+            )
+        }
     }
 
     if (showAboutPopup) {

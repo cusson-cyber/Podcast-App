@@ -1,14 +1,18 @@
 import { BookmarkPlus, Sparkles } from 'lucide-react';
 import { useState } from 'react';
+import { PlayerTranscriptPanel } from './PlayerTranscriptPanel';
 import { formatDurationMs } from '../services/rssAndProxy';
 import type {
   Bookmark,
   EpisodeChapter,
   EpisodeSmartSummary,
   EpisodeTranscript,
+  PodcastEpisode,
 } from '../types/models';
 
 interface EpisodeDetailSectionsProps {
+  episode: PodcastEpisode;
+  positionMs: number;
   summary: EpisodeSmartSummary | null;
   chapters: EpisodeChapter[];
   bookmarks: Bookmark[];
@@ -16,12 +20,16 @@ interface EpisodeDetailSectionsProps {
   aiBusy: boolean;
   onGenerateSummary: () => void;
   onGenerateChapters: () => void;
-  onStartTranscription: () => void;
+  onTranscriptChange: (transcript: EpisodeTranscript | null) => void;
+  onOpenSettings: () => void;
   onAddBookmark: (note: string) => void;
   onTapSeek: (ms: number) => void;
+  onToast: (msg: string) => void;
 }
 
 export function EpisodeDetailSections({
+  episode,
+  positionMs,
   summary,
   chapters,
   bookmarks,
@@ -29,11 +37,14 @@ export function EpisodeDetailSections({
   aiBusy,
   onGenerateSummary,
   onGenerateChapters,
-  onStartTranscription,
+  onTranscriptChange,
+  onOpenSettings,
   onAddBookmark,
   onTapSeek,
+  onToast,
 }: EpisodeDetailSectionsProps) {
   const [bookmarkNote, setBookmarkNote] = useState('');
+  const [transcriptOpen, setTranscriptOpen] = useState(false);
 
   return (
     <>
@@ -133,56 +144,37 @@ export function EpisodeDetailSections({
         ))}
       </section>
 
-      {/* Creator-First Transcript & Progressive AI Fallback */}
+      {/* Creator-First Transcript (Lazy Load) & BYOK Fallback */}
       <section className="card" style={{ display: 'grid', gap: 10 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
           <h2 className="section-title">Transcrição</h2>
-          <button type="button" className="btn-secondary" onClick={onStartTranscription}>
-            <Sparkles size={16} color="var(--ai)" /> Transcrever (BYOK)
+          <button
+            type="button"
+            className="btn-secondary"
+            style={{ minHeight: 48 }}
+            onClick={() => setTranscriptOpen((prev) => !prev)}
+            data-testid="detail_transcript_toggle_btn"
+          >
+            {transcriptOpen ? 'Ocultar transcrição' : 'Abrir transcrição'}
           </button>
         </div>
-        {transcript?.status === 'LOADING' && (
-          <div className="signal-bar">
-            <div className="signal-bar-fill indeterminate" style={{ background: 'var(--ai)' }} />
-          </div>
-        )}
-        {transcript?.cues?.length ? (
-          <div style={{ display: 'grid', gap: 8, maxHeight: 360, overflowY: 'auto' }}>
-            {transcript.status === 'PARTIAL' && (
-              <div style={{ fontSize: 12, color: 'var(--ai)', fontWeight: 700 }}>
-                Transcrição progressiva em curso...
-              </div>
-            )}
-            {transcript.cues.map((cue) => (
-              <button
-                key={cue.index}
-                type="button"
-                style={{
-                  textAlign: 'left',
-                  padding: '8px 10px',
-                  borderRadius: 'var(--radius-sm)',
-                  border: '1px solid var(--outline)',
-                  background: 'var(--bg)',
-                  display: 'flex',
-                  gap: 10,
-                  alignItems: 'flex-start',
-                }}
-                onClick={() => onTapSeek(cue.startMs)}
-              >
-                <span className="tabular" style={{ fontSize: 11, fontWeight: 800, color: 'var(--primary)', minWidth: 42 }}>
-                  {formatDurationMs(cue.startMs)}
-                </span>
-                <span style={{ fontSize: 13, lineHeight: 1.45 }}>
-                  {cue.speaker ? <strong>{cue.speaker}: </strong> : null}
-                  {cue.text}
-                </span>
-              </button>
-            ))}
-          </div>
+        {transcriptOpen ? (
+          <PlayerTranscriptPanel
+            episode={episode}
+            enabled={transcriptOpen}
+            positionMs={positionMs}
+            externalTranscript={transcript}
+            maxHeight={360}
+            onSeekToMs={onTapSeek}
+            onOpenSettings={onOpenSettings}
+            onTranscriptChange={onTranscriptChange}
+            onToast={onToast}
+          />
         ) : (
           <p style={{ margin: 0, fontSize: 13, color: 'var(--text-secondary)' }}>
-            A Lydra verifica primeiro transcrições do criador no RSS (`VTT`/`SRT`/`JSON`/`TXT`). Se
-            não existir, pode iniciar a transcrição progressiva com a sua própria chave de IA.
+            {episode.transcriptUrl
+              ? 'Transcrição disponível no feed RSS. Toque em "Abrir transcrição" para carregar.'
+              : 'Toque em "Abrir transcrição" para verificar ou gerar com a tua chave de IA.'}
           </p>
         )}
       </section>

@@ -142,7 +142,8 @@ internal class CastTranscriptAndSummaryDelegate(
     fun generateTranscript(
         episode: PodcastEpisode,
         forceRefresh: Boolean = false,
-        bypassDataSaver: Boolean = false
+        bypassDataSaver: Boolean = false,
+        creatorOnly: Boolean = false
     ) {
         val existingJob = transcriptJobs[episode.id]
         if (existingJob?.isActive == true) {
@@ -168,7 +169,8 @@ internal class CastTranscriptAndSummaryDelegate(
                     onPartialTranscript = { partial ->
                         publishTranscript(episode.id, partial)
                         _transcriptStates.update { it + (episode.id to EpisodeAiUiState(AiLoadStatus.PARTIAL)) }
-                    }
+                    },
+                    creatorOnly = creatorOnly
                 )) {
                     is TranscriptRunOutcome.Success -> {
                         publishTranscript(episode.id, outcome.transcript)
@@ -180,6 +182,9 @@ internal class CastTranscriptAndSummaryDelegate(
                     is TranscriptRunOutcome.NoKey -> {
                         _transcriptErrors.update { it + (episode.id to outcome.message) }
                         _transcriptStates.update { it + (episode.id to EpisodeAiUiState(AiLoadStatus.NO_KEY, outcome.message)) }
+                    }
+                    TranscriptRunOutcome.CreatorUnavailable -> {
+                        _transcriptStates.update { it + (episode.id to EpisodeAiUiState(AiLoadStatus.IDLE)) }
                     }
                     TranscriptRunOutcome.NeedsDataSaverConfirmation -> {
                         _transcriptDataSaverConfirmIds.update { it + episode.id }

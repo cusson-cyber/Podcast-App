@@ -150,6 +150,7 @@ export interface PodcastEpisode {
   publishedAt?: string;
   transcriptUrl?: string;
   transcriptType?: string;
+  transcriptLanguage?: string;
   chaptersUrl?: string;
   chapters?: EpisodeChapter[];
   summaryText?: string;

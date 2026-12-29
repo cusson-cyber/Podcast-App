@@ -6,6 +6,7 @@ import {
   getCachedResolvedFeedUrl,
   saveCachedResolvedFeedUrl,
 } from './rssFallbacks';
+import { selectBestPodcastTranscript } from './rssTranscriptTag';
 
 const PROXY_BASE = (import.meta.env.VITE_CORS_PROXY_URL ?? '/api/proxy').replace(/\/$/, '');
 
@@ -236,9 +237,7 @@ export function parseRssFeed(
         item.getElementsByTagName('media:thumbnail')[0]?.getAttribute('url') ??
         '';
 
-      const transcriptEl = item.getElementsByTagName('podcast:transcript')[0];
-      const transcriptUrl = transcriptEl?.getAttribute('url')?.trim();
-      const transcriptType = transcriptEl?.getAttribute('type')?.trim();
+      const transcriptTag = selectBestPodcastTranscript(item, language, isSafeHttpUrl);
 
       const chaptersEl = item.getElementsByTagName('podcast:chapters')[0];
       const chaptersUrl = chaptersEl?.getAttribute('url')?.trim();
@@ -259,8 +258,9 @@ export function parseRssFeed(
         fullDuration: formatDurationMs(durationMs),
         fullDurationMs: durationMs,
         publishedAt: pubDate || undefined,
-        transcriptUrl: isSafeHttpUrl(transcriptUrl) ? transcriptUrl : undefined,
-        transcriptType: transcriptType || undefined,
+        transcriptUrl: transcriptTag?.url,
+        transcriptType: transcriptTag?.type,
+        transcriptLanguage: transcriptTag?.language,
         chaptersUrl: isSafeHttpUrl(chaptersUrl) ? chaptersUrl : undefined,
         chapters: descChapters.length > 0 ? descChapters : undefined,
       };

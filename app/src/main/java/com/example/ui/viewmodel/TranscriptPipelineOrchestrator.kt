@@ -26,6 +26,7 @@ import kotlinx.coroutines.CancellationException
 internal sealed interface TranscriptRunOutcome {
     data class Success(val transcript: EpisodeTranscript, val insight: String) : TranscriptRunOutcome
     data class NoKey(val message: String) : TranscriptRunOutcome
+    data object CreatorUnavailable : TranscriptRunOutcome
     data object NeedsDataSaverConfirmation : TranscriptRunOutcome
     data class Failed(val message: String) : TranscriptRunOutcome
 }
@@ -75,7 +76,8 @@ internal class TranscriptPipelineOrchestrator(
         bypassDataSaver: Boolean,
         currentSummary: () -> EpisodeSmartSummary?,
         onProgress: (TranscriptProgress) -> Unit,
-        onPartialTranscript: suspend (EpisodeTranscript) -> Unit
+        onPartialTranscript: suspend (EpisodeTranscript) -> Unit,
+        creatorOnly: Boolean = false
     ): TranscriptRunOutcome {
         val dbEpisode = repository.getEpisodeById(episode.id)
         val effectiveEp = dbEpisode ?: episode
@@ -134,6 +136,10 @@ internal class TranscriptPipelineOrchestrator(
                 transcript = creatorTranscript,
                 insight = existingCache?.transcriptInsight.orEmpty()
             )
+        }
+
+        if (creatorOnly) {
+            return TranscriptRunOutcome.CreatorUnavailable
         }
 
         // Step 2: Strict BYOK enforcement before touching audio streams

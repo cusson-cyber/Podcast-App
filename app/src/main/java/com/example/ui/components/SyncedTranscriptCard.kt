@@ -233,13 +233,8 @@ fun SyncedTranscriptCard(
                 }
                 resolvedTranscript == null -> {
                     val isNoKey = transcriptStatus == AiLoadStatus.NO_KEY || (!hasRssTranscript && !hasAiKey)
-                    val hint = transcriptError ?: when {
-                        hasRssTranscript -> "Transcrição do criador disponível no feed (custo zero)."
-                        hasAiKey -> "Sem transcrição do criador. Toque para transcrever com a sua chave pessoal."
-                        else -> "Sem transcrição do criador. Adicione a sua chave pessoal em Definições para transcrever."
-                    }
                     Text(
-                        text = hint,
+                        text = transcriptEmptyStateMessage(transcriptError, hasRssTranscript),
                         fontSize = 12.sp,
                         color = if (!transcriptError.isNullOrBlank() && !isNoKey) CleanLiveRed else CleanTextSecondary
                     )
@@ -253,7 +248,7 @@ fun SyncedTranscriptCard(
                         border = BorderStroke(0.5.dp, CleanTextSecondary.copy(alpha = 0.35f))
                     ) {
                         Text(
-                            text = if (hasRssTranscript) "Carregar Transcrição do Criador" else "Transcrever Áudio",
+                            text = transcriptPrimaryButtonLabel(transcriptError, hasRssTranscript),
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
                             color = CleanPrimary

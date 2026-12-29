@@ -79,12 +79,37 @@ internal object RssParsingHelpers {
         }
     }
 
-    fun transcriptPriority(typeAttr: String): Int = when {
-        typeAttr.contains("vtt") -> 4
-        typeAttr.contains("srt") || typeAttr.contains("subrip") -> 3
-        typeAttr.contains("json") -> 2
-        typeAttr.contains("plain") -> 1
-        else -> 0
+    fun transcriptPriority(typeAttr: String, url: String = ""): Int {
+        val t = typeAttr.trim().lowercase()
+        val u = url.substringBefore('?').substringBefore('#').lowercase()
+        return when {
+            t.contains("vtt") || u.endsWith(".vtt") -> 4
+            t.contains("srt") || t.contains("subrip") || u.endsWith(".srt") -> 3
+            t.contains("json") || u.endsWith(".json") -> 2
+            t.contains("plain") || t.contains("html") || u.endsWith(".txt") || u.endsWith(".html") -> 1
+            else -> 0
+        }
+    }
+
+    fun shouldReplaceTranscript(
+        candidatePriority: Int,
+        candidateLang: String,
+        currentPriority: Int,
+        currentLang: String,
+        feedLang: String
+    ): Boolean {
+        if (candidatePriority > currentPriority) return true
+        if (candidatePriority < currentPriority) return false
+        val target = feedLang.trim().lowercase().take(2).ifBlank { "pt" }
+        fun langScore(raw: String): Int {
+            val l = raw.trim().lowercase().take(2)
+            return when {
+                l.isNotBlank() && l == target -> 2
+                l == "pt" -> 1
+                else -> 0
+            }
+        }
+        return langScore(candidateLang) > langScore(currentLang)
     }
 
     fun buildParsedEpisode(

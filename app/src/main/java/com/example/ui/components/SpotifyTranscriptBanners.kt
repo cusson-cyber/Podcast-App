@@ -41,15 +41,28 @@ import com.example.ui.theme.CleanSurface
 import com.example.ui.theme.CleanTextPrimary
 import com.example.ui.theme.CleanTextSecondary
 
-internal fun transcriptSourceBadgeLabel(transcript: EpisodeTranscript): String {
-    val lang = transcript.language.uppercase().ifBlank { "PT" }
-    val sourceLabel = when (transcript.source) {
-        TranscriptSource.AUTHOR_RSS -> "Transcrição do criador"
-        TranscriptSource.AI_STREAMING -> "IA (sua chave) · Ao vivo"
-        TranscriptSource.AI_GENERATED -> "IA (sua chave)"
-        TranscriptSource.CACHED -> "Guardada"
-    }
-    return "$sourceLabel · $lang"
+internal fun transcriptSourceBadgeLabel(transcript: EpisodeTranscript): String = when (transcript.source) {
+    TranscriptSource.AUTHOR_RSS -> "RSS"
+    TranscriptSource.AI_STREAMING, TranscriptSource.AI_GENERATED -> "IA (BYOK)"
+    TranscriptSource.CACHED -> "Guardada"
+}
+
+internal fun transcriptEmptyStateMessage(
+    transcriptError: String?,
+    hasRssTranscript: Boolean
+): String = transcriptError ?: if (hasRssTranscript) {
+    "Transcrição disponível no feed RSS (custo zero)."
+} else {
+    "Este episódio não inclui transcrição no feed RSS."
+}
+
+internal fun transcriptPrimaryButtonLabel(
+    transcriptError: String?,
+    hasRssTranscript: Boolean
+): String = when {
+    !transcriptError.isNullOrBlank() -> "Tentar Novamente"
+    hasRssTranscript -> "Carregar transcrição RSS"
+    else -> "Gerar transcrição (usa a tua chave de IA)"
 }
 
 @Composable

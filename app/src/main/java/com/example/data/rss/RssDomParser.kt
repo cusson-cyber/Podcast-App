@@ -69,7 +69,7 @@ internal fun parseRssWithDom(
                         }
                     }
                     localName == "item" -> {
-                        parseDomItem(el)?.let { item ->
+                        parseDomItem(el, feedLanguage)?.let { item ->
                             val finalAudioUrl = listOf(
                                 item.enclosureUrl,
                                 item.mediaContentUrl,
@@ -134,7 +134,7 @@ private data class DomParsedItem(
     val inlineChapters: List<EpisodeChapter>
 )
 
-private fun parseDomItem(el: Element): DomParsedItem? {
+private fun parseDomItem(el: Element, feedLanguage: String): DomParsedItem? {
     var title = ""
     var description = ""
     var enclosureUrl = ""
@@ -148,6 +148,7 @@ private fun parseDomItem(el: Element): DomParsedItem? {
     var rawNotesForTranscript = ""
     var transcriptUrl = ""
     var transcriptTypePriority = -1
+    var transcriptLang = ""
     var chaptersUrl = ""
     var chaptersPriority = -1
     val inlineChapters = mutableListOf<EpisodeChapter>()
@@ -204,10 +205,15 @@ private fun parseDomItem(el: Element): DomParsedItem? {
             tag == "transcript" || tag.endsWith(":transcript") -> {
                 val cleanUrl = UrlSanitizer.sanitizeUrl(childEl.getAttribute("url"))
                 val typeAttr = childEl.getAttribute("type").lowercase()
-                val priority = RssParsingHelpers.transcriptPriority(typeAttr)
-                if (cleanUrl.isNotBlank() && priority >= transcriptTypePriority) {
+                val langAttr = childEl.getAttribute("language")
+                val priority = RssParsingHelpers.transcriptPriority(typeAttr, cleanUrl)
+                if (cleanUrl.isNotBlank() && RssParsingHelpers.shouldReplaceTranscript(
+                        priority, langAttr, transcriptTypePriority, transcriptLang, feedLanguage
+                    )
+                ) {
                     transcriptUrl = cleanUrl
                     transcriptTypePriority = priority
+                    transcriptLang = langAttr
                 }
             }
             tag == "chapters" || tag.endsWith(":chapters") -> {
