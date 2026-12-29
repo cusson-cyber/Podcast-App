@@ -123,14 +123,15 @@ const DEFAULT_STATS: ListeningStats = {
 };
 
 export const DEFAULT_TOOLBAR_ACTIONS: PlayerToolbarAction[] = [
-  'chapters',
-  'transcript',
+  'youtube',
+  'effects',
   'summary',
   'qa',
-  'effects',
+  'transcript',
+  'chapters',
+  'playlist',
   'sleep',
   'speed',
-  'playlist',
   'bookmark',
   'share',
   'car_mode',

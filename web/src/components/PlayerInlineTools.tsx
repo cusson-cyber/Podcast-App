@@ -6,11 +6,13 @@ import {
   ArrowUp,
   GripVertical,
   Plus,
+  RotateCcw,
   Send,
   Sparkles,
   Trash2,
   X,
 } from 'lucide-react';
+import { PlayerBookmarksPanel } from './PlayerBookmarksPanel';
 import { useAppState } from '../services/appState';
 import { useAudioEngine } from '../services/audioEngine';
 import {
@@ -18,6 +20,7 @@ import {
   generateEpisodeChapters,
   generateEpisodeSummary,
 } from '../services/byokAiClient';
+import { DEFAULT_TOOLBAR_ACTIONS } from '../services/appStateHelpers';
 import { getCachedSummary, saveCachedSummary } from '../services/offlineStore';
 import { formatDurationMs } from '../services/rssAndProxy';
 import {
@@ -40,6 +43,7 @@ export type InlinePlayerPanel =
   | 'summary'
   | 'qa'
   | 'playlist'
+  | 'bookmarks'
   | 'queue'
   | 'reorder';
 
@@ -51,6 +55,7 @@ interface PlayerInlineToolsProps {
 }
 
 const ACTION_LABELS: Record<PlayerToolbarAction, string> = {
+  youtube: 'YouTube',
   chapters: 'Capítulos',
   transcript: 'Transcrição',
   summary: 'Resumo IA',
@@ -78,10 +83,12 @@ export function PlayerInlineTools({
     clearQueue,
     createPlaylist,
     toggleEpisodeInPlaylist,
+    addBookmark,
+    removeBookmark,
     setToolbarActions,
     showToast,
   } = useAppState();
-  const { seekToMs, playEpisode } = useAudioEngine();
+  const { positionMs, seekToMs, playEpisode } = useAudioEngine();
 
   const [chapters, setChapters] = useState<EpisodeChapter[]>([]);
   const [summary, setSummary] = useState<EpisodeSmartSummary | null>(null);
@@ -220,8 +227,9 @@ export function PlayerInlineTools({
           {panel === 'summary' && 'Resumo Inteligente'}
           {panel === 'qa' && 'Perguntar sobre o episódio'}
           {panel === 'playlist' && 'Guardar em Playlist'}
+          {panel === 'bookmarks' && `Marcadores (${episode ? state.bookmarks.filter((b) => b.episodeId === episode.id).length : 0})`}
           {panel === 'queue' && `Fila de Reprodução (${queueEpisodes.length})`}
-          {panel === 'reorder' && 'Personalizar Barra de Ferramentas'}
+          {panel === 'reorder' && 'Reordenar comandos'}
         </strong>
         <button type="button" className="touch-target" onClick={onClose} aria-label="Fechar painel">
           <X size={18} />
@@ -372,6 +380,17 @@ export function PlayerInlineTools({
         </>
       )}
 
+      {panel === 'bookmarks' && episode && (
+        <PlayerBookmarksPanel
+          episode={episode}
+          bookmarks={state.bookmarks.filter((b) => b.episodeId === episode.id)}
+          positionMs={positionMs}
+          onAddBookmark={addBookmark}
+          onRemoveBookmark={removeBookmark}
+          onSeekMs={seekToMs}
+        />
+      )}
+
       {panel === 'queue' && (
         <>
           {queueEpisodes.length > 0 && (
@@ -428,6 +447,15 @@ export function PlayerInlineTools({
 
       {panel === 'reorder' && (
         <div style={{ display: 'grid', gap: 6 }}>
+          <button
+            type="button"
+            className="btn-secondary"
+            style={{ minHeight: 36, justifySelf: 'start' }}
+            onClick={() => setToolbarActions(DEFAULT_TOOLBAR_ACTIONS)}
+            data-testid="player_toolbar_reset_order_button"
+          >
+            <RotateCcw size={14} /> Padrão
+          </button>
           {state.toolbarActions.map((act, idx) => (
             <div
               key={act}

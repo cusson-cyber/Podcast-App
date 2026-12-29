@@ -26,6 +26,7 @@ export type TranscriptSource = 'AUTHOR_RSS' | 'AI_STREAMING' | 'AI_GENERATED' | 
 export type TranscriptStatus = 'IDLE' | 'LOADING' | 'PARTIAL' | 'READY' | 'NO_KEY' | 'FAILED';
 
 export type PlayerToolbarAction =
+  | 'youtube'
   | 'chapters'
   | 'transcript'
   | 'summary'

@@ -127,6 +127,8 @@ function LydraShell({
           <PlayerSurface
             variant="docked"
             onOpenEpisodeDetail={openEpisode}
+            onOpenChannel={(channel) => setScreen({ name: 'channel_detail', channel })}
+            onOpenHistory={() => setScreen({ name: 'history' })}
             onExplorePodcasts={() => setScreen({ name: 'tab', tab: 'discover' })}
             onOpenSettings={() => setScreen({ name: 'settings' })}
           />
@@ -278,6 +280,14 @@ function LydraShell({
           <FullPlayerModal
             onClose={() => setShowFullPlayer(false)}
             onOpenEpisodeDetail={openEpisode}
+            onOpenChannel={(channel) => {
+              setShowFullPlayer(false);
+              setScreen({ name: 'channel_detail', channel });
+            }}
+            onOpenHistory={() => {
+              setShowFullPlayer(false);
+              setScreen({ name: 'history' });
+            }}
             onOpenSettings={() => {
               setShowFullPlayer(false);
               setScreen({ name: 'settings' });

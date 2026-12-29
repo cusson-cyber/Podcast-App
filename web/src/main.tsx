@@ -6,6 +6,7 @@ import './styles/layout.css';
 import './styles/components.css';
 import './styles/android-identity.css';
 import './styles/parity.css';
+import './styles/player.css';
 import './styles/discover-parity.css';
 import './styles/foryou-immersive.css';
 import './styles/filters.css';

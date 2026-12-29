@@ -1,0 +1,348 @@
+/* Android-parity Full Player styles (PlayerScreenBody, Header, Artwork, ChapterPill, Transport, QuickActions) */
+
+.player-top-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.player-docked-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 11px;
+  border-radius: 9999px;
+  background: color-mix(in srgb, var(--primary) 14%, transparent);
+  border: 0.75px solid color-mix(in srgb, var(--primary) 42%, transparent);
+  color: var(--primary);
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: 0.1em;
+}
+
+.player-docked-badge-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 9999px;
+  background: var(--primary);
+}
+
+.player-header-center {
+  flex: 1;
+  min-width: 0;
+  text-align: center;
+  padding: 0 6px;
+}
+
+.player-header-kicker {
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.13em;
+  color: var(--text-secondary);
+}
+
+.player-header-creator {
+  display: inline-block;
+  max-width: 100%;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--primary);
+  background: transparent;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+}
+
+.player-more-menu-wrap {
+  position: relative;
+}
+
+.player-more-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 40;
+  min-width: 224px;
+  padding: 6px;
+  border-radius: 14px;
+  background: var(--surface);
+  border: 1px solid var(--outline-soft);
+  box-shadow: var(--floating-shadow);
+  display: grid;
+  gap: 2px;
+}
+
+.player-more-menu-item {
+  width: 100%;
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: 10px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
+  text-align: left;
+  background: transparent;
+  transition: background 140ms ease;
+}
+
+.player-more-menu-item:hover {
+  background: color-mix(in srgb, var(--primary) 10%, transparent);
+}
+
+/* Artwork stage with Android pulse scale & full-width bottom waveform overlay */
+.player-art-stage.playing {
+  transform: scale(1.03);
+}
+
+.player-art-stage {
+  transition: transform 320ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 320ms ease;
+}
+
+.player-art-wave-overlay {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 36px;
+  padding: 0 10px 6px;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 3px;
+  background: linear-gradient(
+    to bottom,
+    rgba(0, 0, 0, 0) 0%,
+    rgba(0, 0, 0, 0.16) 35%,
+    rgba(0, 0, 0, 0.62) 100%
+  );
+  pointer-events: none;
+}
+
+.player-art-wave-bar {
+  width: 3.5px;
+  height: 20px;
+  border-radius: 9999px;
+  background: linear-gradient(
+    to top,
+    color-mix(in srgb, var(--primary) 65%, white 10%),
+    color-mix(in srgb, var(--primary) 92%, white 8%)
+  );
+  transform-origin: bottom center;
+  transition: transform 90ms linear, opacity 220ms ease;
+}
+
+/* Inline Chapter Pill (Android InlineChapterPill) */
+.player-chapter-pill {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 4px;
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--surface) 88%, transparent);
+  border: 0.75px solid color-mix(in srgb, var(--primary) 34%, transparent);
+}
+
+.player-chapter-pill-center {
+  flex: 1;
+  min-width: 0;
+  min-height: 48px;
+  padding: 4px 6px;
+  border-radius: 10px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  text-align: left;
+  background: transparent;
+}
+
+.player-chapter-pill-center:hover {
+  background: color-mix(in srgb, var(--primary) 8%, transparent);
+}
+
+.player-chapter-pill-kicker {
+  font-size: 10px;
+  font-weight: 800;
+  color: var(--primary);
+}
+
+.player-chapter-pill-title {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+/* Title row with Dislike (left) & Like (right) */
+.player-title-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+}
+
+.player-title-center {
+  flex: 1;
+  min-width: 0;
+  text-align: center;
+}
+
+.player-title-text {
+  margin: 0;
+  font-weight: 900;
+  line-height: 1.22;
+  color: var(--text-primary);
+}
+
+.player-creator-btn {
+  display: inline-block;
+  max-width: 100%;
+  margin-top: 2px;
+  padding: 0;
+  background: transparent;
+  font-size: 13.5px;
+  font-weight: 800;
+  color: var(--primary);
+  cursor: pointer;
+}
+
+/* 5-button Transport row with Circular Progress Ring */
+.player-transport-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: clamp(4px, 2.2vw, 18px);
+}
+
+.player-transport-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+
+.player-transport-label {
+  font-size: 9.5px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.player-play-ring-btn {
+  position: relative;
+  width: 78px;
+  height: 78px;
+  border-radius: 9999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  padding: 0;
+  flex-shrink: 0;
+}
+
+.player-play-ring-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  transform: rotate(-90deg);
+  pointer-events: none;
+}
+
+.player-play-ring-inner {
+  width: 62px;
+  height: 62px;
+  border-radius: 9999px;
+  background: var(--play);
+  color: #ffffff;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  box-shadow: 0 6px 18px rgba(255, 0, 0, 0.34);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 140ms ease;
+}
+
+.player-play-ring-inner.radio {
+  background: var(--live-red);
+}
+
+.player-play-ring-btn:active .player-play-ring-inner {
+  transform: scale(0.94);
+}
+
+/* Secondary Quick-Action Row with Count Badges */
+.player-quick-actions-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: clamp(4px, 3vw, 20px);
+}
+
+.player-badged-btn {
+  position: relative;
+  min-width: 48px;
+  min-height: 48px;
+  border-radius: 9999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-secondary);
+  background: transparent;
+  transition: background 140ms ease, color 140ms ease;
+}
+
+.player-badged-btn:hover {
+  background: color-mix(in srgb, var(--primary) 10%, transparent);
+}
+
+.player-badged-btn.active {
+  color: var(--primary);
+}
+
+.player-action-badge {
+  position: absolute;
+  top: 7px;
+  right: 5px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 9999px;
+  background: var(--primary);
+  color: #ffffff;
+  font-size: 9px;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+}
+
+/* ToolBar active dot & fixed YouTube tint */
+.player-tool-btn {
+  position: relative;
+}
+
+.player-tool-btn.youtube {
+  color: #ff2d20;
+}
+
+.player-tool-btn.ai {
+  color: var(--ai);
+}
+
+.player-tool-active-dot {
+  position: absolute;
+  top: 6px;
+  right: 7px;
+  width: 6px;
+  height: 6px;
+  border-radius: 9999px;
+  background: var(--primary);
+}
+
+.player-tool-btn.active {
+  border: 0.75px solid color-mix(in srgb, var(--primary) 50%, transparent);
+}

@@ -1,15 +1,19 @@
-import type { PodcastEpisode } from '../types/models';
+import type { PodcastChannel, PodcastEpisode } from '../types/models';
 import { PlayerSurface } from './PlayerSurface';
 
 interface FullPlayerModalProps {
   onClose: () => void;
   onOpenEpisodeDetail: (episode: PodcastEpisode) => void;
+  onOpenChannel?: (channel: PodcastChannel) => void;
+  onOpenHistory?: () => void;
   onOpenSettings: () => void;
 }
 
 export function FullPlayerModal({
   onClose,
   onOpenEpisodeDetail,
+  onOpenChannel,
+  onOpenHistory,
   onOpenSettings,
 }: FullPlayerModalProps) {
   return (
@@ -35,6 +39,8 @@ export function FullPlayerModal({
           variant="modal"
           onClose={onClose}
           onOpenEpisodeDetail={onOpenEpisodeDetail}
+          onOpenChannel={onOpenChannel}
+          onOpenHistory={onOpenHistory}
           onOpenSettings={onOpenSettings}
         />
       </div>
