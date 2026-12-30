@@ -93,7 +93,7 @@ internal class CastLiveAndSyncDelegate(
                 ordered.add(ep)
             }
         }
-        ordered
+        ordered.take(com.example.core.player.UpNextQueueStateHelper.MAX_PREVIOUS_SIZE)
     }.stateIn(scope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val allEpisodes = repository.allEpisodes

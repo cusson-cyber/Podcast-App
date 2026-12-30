@@ -25,6 +25,14 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
 
+enum class CloudSyncStatus {
+    LOCAL,
+    SYNCING,
+    SYNCED,
+    OFFLINE,
+    ERROR
+}
+
 class CloudSyncRepository(
     private val context: Context,
     private val db: AppDatabase
@@ -36,6 +44,28 @@ class CloudSyncRepository(
 
     private val _handoffCandidate = MutableStateFlow<PlaybackHandoffCandidate?>(null)
     val handoffCandidate: StateFlow<PlaybackHandoffCandidate?> = _handoffCandidate.asStateFlow()
+
+    private val _syncStatus = MutableStateFlow(CloudSyncStatus.LOCAL)
+    val syncStatus: StateFlow<CloudSyncStatus> = _syncStatus.asStateFlow()
+
+    private val _lastSyncedAtMs = MutableStateFlow<Long?>(null)
+    val lastSyncedAtMs: StateFlow<Long?> = _lastSyncedAtMs.asStateFlow()
+
+    private fun markSynced(timestampMs: Long = System.currentTimeMillis()) {
+        _syncStatus.value = CloudSyncStatus.SYNCED
+        _lastSyncedAtMs.value = maxOf(_lastSyncedAtMs.value ?: 0L, timestampMs)
+    }
+
+    private fun markSyncFailure(error: Throwable) {
+        val msg = error.message?.lowercase().orEmpty()
+        val isUnavailable = (error as? com.google.firebase.firestore.FirebaseFirestoreException)?.code ==
+            com.google.firebase.firestore.FirebaseFirestoreException.Code.UNAVAILABLE
+        _syncStatus.value = if (isUnavailable || "offline" in msg || "unavailable" in msg || "network" in msg) {
+            CloudSyncStatus.OFFLINE
+        } else {
+            CloudSyncStatus.ERROR
+        }
+    }
 
     fun dismissHandoffBanner() {
         _handoffCandidate.value = null
@@ -257,8 +287,12 @@ class CloudSyncRepository(
     }
 
     suspend fun uploadBackup() {
-        val userId = auth?.currentUser?.uid ?: return
+        val userId = auth?.currentUser?.uid ?: run {
+            _syncStatus.value = CloudSyncStatus.LOCAL
+            return
+        }
         val docPath = "users/$userId"
+        _syncStatus.value = CloudSyncStatus.SYNCING
         Log.d(TAG, "Uploading backup for user: $userId")
         withContext(Dispatchers.IO) {
             try {
@@ -266,18 +300,24 @@ class CloudSyncRepository(
                 firestore?.collection("users")?.document(userId)
                     ?.set(backup.toFirestoreDto())
                     ?.await()
+                markSynced()
                 Log.d(TAG, "Backup uploaded successfully")
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                markSyncFailure(e)
                 handleFirestoreError(e, OperationType.WRITE, docPath)
             }
         }
     }
 
     suspend fun downloadBackup() {
-        val userId = auth?.currentUser?.uid ?: return
+        val userId = auth?.currentUser?.uid ?: run {
+            _syncStatus.value = CloudSyncStatus.LOCAL
+            return
+        }
         val docPath = "users/$userId"
+        _syncStatus.value = CloudSyncStatus.SYNCING
         Log.d(TAG, "Downloading backup for user: $userId")
         withContext(Dispatchers.IO) {
             try {
@@ -295,6 +335,7 @@ class CloudSyncRepository(
                         Log.d(TAG, "Backup downloaded successfully, evaluating handoff & restoring...")
                         evaluateHandoffFromBackup(backup)
                         restoreBackup(backup)
+                        markSynced()
                     } else {
                         Log.w(TAG, "Backup was null or corrupted, uploading current state")
                         uploadBackup()
@@ -306,6 +347,7 @@ class CloudSyncRepository(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                markSyncFailure(e)
                 handleFirestoreError(e, OperationType.GET, docPath)
             }
         }
@@ -317,11 +359,15 @@ class CloudSyncRepository(
         val user = auth?.currentUser ?: return
         if (snapshotListener != null) return
         val docPath = "users/${user.uid}"
+        if (_syncStatus.value == CloudSyncStatus.LOCAL) {
+            _syncStatus.value = CloudSyncStatus.SYNCING
+        }
 
         snapshotListener = firestore?.collection("users")?.document(user.uid)
             ?.addSnapshotListener { snapshot, e ->
                 if (e != null) {
                     if (auth?.currentUser?.uid == user.uid) {
+                        markSyncFailure(e)
                         handleFirestoreError(e, OperationType.GET, docPath)
                     }
                     return@addSnapshotListener
@@ -335,6 +381,13 @@ class CloudSyncRepository(
                         null
                     }
                     if (backup != null) {
+                        if (snapshot.metadata.isFromCache) {
+                            if (_syncStatus.value == CloudSyncStatus.SYNCING && backup.lastUpdated > 0L) {
+                                _lastSyncedAtMs.value = maxOf(_lastSyncedAtMs.value ?: 0L, backup.lastUpdated)
+                            }
+                        } else {
+                            markSynced()
+                        }
                         syncScope.launch {
                             try {
                                 evaluateHandoffFromBackup(backup)
@@ -355,6 +408,8 @@ class CloudSyncRepository(
     fun stopRealTimeSync() {
         snapshotListener?.remove()
         snapshotListener = null
+        _syncStatus.value = CloudSyncStatus.LOCAL
+        _lastSyncedAtMs.value = null
         _handoffCandidate.value = null
     }
 

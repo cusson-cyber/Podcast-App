@@ -96,7 +96,7 @@ class ForYouCategoryFilterAndNoticeUiTest {
     }
 
     @Test
-    fun `pocket casts all categories picker filters strictly and persists chosen topic in Light theme`() {
+    fun `all categories picker filters strictly and persists chosen topic in Light theme`() {
         currentAppTheme = AppTheme.LIGHT
         val viewModel = createViewModel()
         val religionRec = PodcastRecommendation(

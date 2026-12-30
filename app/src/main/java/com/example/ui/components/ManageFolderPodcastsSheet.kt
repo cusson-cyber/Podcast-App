@@ -236,7 +236,7 @@ internal fun FolderCreateModeSheet(
             )
             CreateModeOptionCard(
                 title = "Pasta Manual (Shows)",
-                subtitle = "Escolha podcasts, cor e ícone como no Pocket Casts",
+                subtitle = "Escolha podcasts, cor e ícone personalizados",
                 icon = Icons.Filled.CreateNewFolder,
                 tint = CleanPrimary,
                 onClick = { onDismiss(); onCreateManual() }

@@ -95,21 +95,21 @@ class PodcastPlaybackService : MediaLibraryService() {
         startForegroundWithNotification()
     }
 
-    internal fun buildPocketCastsCustomButtons(): List<CommandButton> {
+    internal fun buildPlayerCustomButtons(): List<CommandButton> {
         val isLiked = PlaybackManager.activeEpisodeState.value?.isLiked == true
         val speedLabel = PodcastNotificationHelper.formatSpeedLabel(PlaybackManager.playbackSpeed.value)
-        val favIcon = if (isLiked) R.drawable.ic_pc_heart_filled else R.drawable.ic_pc_heart_outline
+        val favIcon = if (isLiked) R.drawable.ic_player_heart_filled else R.drawable.ic_player_heart_outline
         val favLabel = if (isLiked) "Desfavoritar" else "Favoritar"
 
         return listOf(
             CommandButton.Builder()
                 .setDisplayName("-10s")
-                .setIconResId(R.drawable.ic_pc_skip_back_10)
+                .setIconResId(R.drawable.ic_player_skip_back_10)
                 .setSessionCommand(SessionCommand(CUSTOM_CMD_REWIND_10, Bundle.EMPTY))
                 .build(),
             CommandButton.Builder()
                 .setDisplayName("+30s")
-                .setIconResId(R.drawable.ic_pc_skip_forward_30)
+                .setIconResId(R.drawable.ic_player_skip_forward_30)
                 .setSessionCommand(SessionCommand(CUSTOM_CMD_FORWARD_30, Bundle.EMPTY))
                 .build(),
             CommandButton.Builder()
@@ -119,7 +119,7 @@ class PodcastPlaybackService : MediaLibraryService() {
                 .build(),
             CommandButton.Builder()
                 .setDisplayName(speedLabel)
-                .setIconResId(R.drawable.ic_pc_speed)
+                .setIconResId(R.drawable.ic_player_speed)
                 .setSessionCommand(SessionCommand(CUSTOM_CMD_CYCLE_SPEED, Bundle.EMPTY))
                 .build()
         )
@@ -159,10 +159,10 @@ class PodcastPlaybackService : MediaLibraryService() {
             val callback = PodcastMediaLibraryCallback(
                 appContext = applicationContext,
                 serviceScope = serviceScope,
-                customButtonsProvider = ::buildPocketCastsCustomButtons,
+                customButtonsProvider = ::buildPlayerCustomButtons,
                 onCustomAction = ::handleCustomSessionAction
             )
-            val initialButtons = buildPocketCastsCustomButtons()
+            val initialButtons = buildPlayerCustomButtons()
             lastCustomLayoutSignature = initialButtons.joinToString("|") { "${it.displayName}:${it.iconResId}" }
             mediaLibrarySession = MediaLibrarySession.Builder(this, player, callback)
                 .setSessionActivity(pendingIntent)
@@ -216,7 +216,7 @@ class PodcastPlaybackService : MediaLibraryService() {
     }
 
     private fun syncCustomLayoutIfChanged() {
-        val buttons = buildPocketCastsCustomButtons()
+        val buttons = buildPlayerCustomButtons()
         val signature = buttons.joinToString("|") { "${it.displayName}:${it.iconResId}" }
         if (signature != lastCustomLayoutSignature) {
             lastCustomLayoutSignature = signature

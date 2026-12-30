@@ -22,7 +22,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 
-internal object PocketCastsWidgetHelper {
+internal object PodcastWidgetHelper {
 
     private val widgetScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
@@ -141,9 +141,9 @@ internal object PocketCastsWidgetHelper {
 
     fun resolvePlayPauseReplayIcon(isPlaying: Boolean, isCompleted: Boolean): Int {
         return when {
-            isPlaying -> R.drawable.ic_pc_pause
+            isPlaying -> R.drawable.ic_player_pause
             isCompleted -> R.drawable.ic_replay_player
-            else -> R.drawable.ic_pc_play
+            else -> R.drawable.ic_player_play
         }
     }
 

@@ -13,6 +13,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.*
@@ -23,17 +24,19 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import com.example.core.player.UpNextQueueStateHelper
 import com.example.data.api.AppleDirectorySearchDataSource
 import com.example.data.api.AppleIdAndUrlHelper
 import com.example.data.database.PodcastEpisode
+import com.example.ui.components.AdaptiveQueueContainer
 import com.example.ui.theme.*
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun QueueBottomSheet(
     queue: List<PodcastRecommendation>,
@@ -43,153 +46,78 @@ fun QueueBottomSheet(
     onSelectEpisode: (Int) -> Unit,
     onPlayHistoryEpisode: (PodcastEpisode) -> Unit
 ) {
-    var activeTab by remember { mutableStateOf(0) } // 0: Fila, 1: Histórico
+    var activeTab by remember { mutableIntStateOf(0) } // 0: A Seguir, 1: Anterior
+    val cappedHistory = remember(historyEpisodes) {
+        historyEpisodes.distinctBy { it.id }.take(UpNextQueueStateHelper.MAX_PREVIOUS_SIZE)
+    }
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
+    AdaptiveQueueContainer(
+        onDismiss = onDismiss,
         containerColor = CleanBackground,
-        dragHandle = { BottomSheetDefaults.DragHandle(color = CleanPrimary.copy(alpha = 0.5f)) }
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(bottom = 32.dp)
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 24.dp, vertical = 12.dp)
+        dragHandleColor = CleanPrimary.copy(alpha = 0.5f)
+    ) { _ ->
+        Column(modifier = Modifier.fillMaxSize().padding(bottom = 12.dp).testTag("foryou_queue_sheet")) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(24.dp),
-                    color = CleanSurface,
-                    border = BorderStroke(0.5.dp, CleanOutline.copy(alpha = 0.15f))
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        Surface(
-                            modifier = Modifier
-                                .weight(1f)
-                                .clickable { activeTab = 0 },
-                            shape = RoundedCornerShape(20.dp),
-                            color = if (activeTab == 0) CleanPrimary else Color.Transparent
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 10.dp),
-                                horizontalArrangement = Arrangement.Center,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Filled.QueueMusic,
-                                    contentDescription = null,
-                                    tint = if (activeTab == 0) Color.White else CleanTextSecondary,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(
-                                    text = "Fila",
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = if (activeTab == 0) Color.White else CleanTextSecondary
-                                )
-                            }
-                        }
-
-                        Surface(
-                            modifier = Modifier
-                                .weight(1f)
-                                .clickable { activeTab = 1 },
-                            shape = RoundedCornerShape(20.dp),
-                            color = if (activeTab == 1) CleanPrimary else Color.Transparent
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 10.dp),
-                                horizontalArrangement = Arrangement.Center,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Filled.History,
-                                    contentDescription = null,
-                                    tint = if (activeTab == 1) Color.White else CleanTextSecondary,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(
-                                    text = "Histórico",
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = if (activeTab == 1) Color.White else CleanTextSecondary
-                                )
-                                if (historyEpisodes.isNotEmpty()) {
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Surface(
-                                        shape = CircleShape,
-                                        color = if (activeTab == 1) Color.White.copy(alpha = 0.25f) else CleanPrimary.copy(alpha = 0.15f)
-                                    ) {
-                                        Text(
-                                            text = "${historyEpisodes.size}",
-                                            fontSize = 9.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = if (activeTab == 1) Color.White else CleanPrimary,
-                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Icon(Icons.AutoMirrored.Filled.QueueMusic, contentDescription = null, tint = CleanPrimary, modifier = Modifier.size(22.dp))
+                    Text("Lista de Reprodução", fontSize = 18.sp, fontWeight = FontWeight.Black, color = CleanTextPrimary)
+                }
+                IconButton(onClick = onDismiss, modifier = Modifier.size(48.dp).testTag("foryou_queue_close_button")) {
+                    Icon(Icons.Filled.Close, contentDescription = "Fechar lista de reprodução", tint = CleanTextSecondary)
                 }
             }
-
+            TabRow(
+                selectedTabIndex = activeTab,
+                containerColor = CleanSurface,
+                contentColor = CleanPrimary,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp).clip(RoundedCornerShape(12.dp))
+            ) {
+                Tab(
+                    selected = activeTab == 0,
+                    onClick = { activeTab = 0 },
+                    modifier = Modifier.heightIn(min = 48.dp).testTag("foryou_queue_tab_up_next"),
+                    text = { Text("A Seguir (${queue.size})", fontSize = 13.sp, fontWeight = FontWeight.Bold) }
+                )
+                Tab(
+                    selected = activeTab == 1,
+                    onClick = { activeTab = 1 },
+                    modifier = Modifier.heightIn(min = 48.dp).testTag("foryou_queue_tab_previous"),
+                    text = { Text("Anterior (${cappedHistory.size})", fontSize = 13.sp, fontWeight = FontWeight.Bold) }
+                )
+            }
             if (activeTab == 0) {
                 if (queue.isEmpty()) {
-                    Box(modifier = Modifier.fillMaxWidth().padding(40.dp), contentAlignment = Alignment.Center) {
-                        Text("Fila vazia", color = CleanTextSecondary, fontSize = 13.sp)
+                    Box(modifier = Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+                        Text("A lista está vazia.", color = CleanTextSecondary, fontSize = 13.sp)
                     }
                 } else {
                     LazyColumn(
-                        modifier = Modifier.fillMaxWidth().heightIn(max = 350.dp),
-                        contentPadding = PaddingValues(horizontal = 16.dp),
+                        modifier = Modifier.fillMaxWidth().weight(1f),
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        itemsIndexed(
-                            items = queue,
-                            key = { index, rec -> rec.id.takeIf { it.isNotBlank() } ?: "q_$index" }
-                        ) { index, rec ->
-                            QueueItem(
-                                recommendation = rec,
-                                isActive = index == currentIndex,
-                                onClick = { onSelectEpisode(index) }
-                            )
+                        itemsIndexed(queue, key = { index, rec -> rec.id.takeIf { it.isNotBlank() } ?: "q_$index" }) { index, rec ->
+                            QueueItem(recommendation = rec, isActive = index == currentIndex, onClick = { onSelectEpisode(index) })
                         }
                     }
                 }
             } else {
-                val distinctHistory = remember(historyEpisodes) { historyEpisodes.distinctBy { it.id } }
-                if (distinctHistory.isEmpty()) {
-                    Box(modifier = Modifier.fillMaxWidth().padding(40.dp), contentAlignment = Alignment.Center) {
-                        Text("Nenhum episódio no histórico recente", color = CleanTextSecondary, fontSize = 13.sp)
+                if (cappedHistory.isEmpty()) {
+                    Box(modifier = Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+                        Text("Ainda não existem episódios anteriores.", color = CleanTextSecondary, fontSize = 13.sp)
                     }
                 } else {
                     LazyColumn(
-                        modifier = Modifier.fillMaxWidth().heightIn(max = 350.dp),
-                        contentPadding = PaddingValues(horizontal = 16.dp),
+                        modifier = Modifier.fillMaxWidth().weight(1f),
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        items(distinctHistory, key = { it.id }) { episode ->
-                            HistoryQueueItem(
-                                episode = episode,
-                                onClick = { onPlayHistoryEpisode(episode) }
-                            )
+                        items(cappedHistory, key = { it.id }) { episode ->
+                            HistoryQueueItem(episode = episode, onClick = { onPlayHistoryEpisode(episode) })
                         }
                     }
                 }

@@ -221,6 +221,8 @@ export function ForYouModalsHost({
   onTogglePlay,
   onOpenFullEpisode,
   onCloseAll,
+  mutedCount = 0,
+  onOpenMutedShows,
 }: {
   showCategoryPicker: boolean;
   showFilters: boolean;
@@ -252,6 +254,8 @@ export function ForYouModalsHost({
   onTogglePlay: (rec: ForYouRecommendation) => void;
   onOpenFullEpisode: (ep: PodcastEpisode) => void;
   onCloseAll: (which: 'cat' | 'filters' | 'queue' | 'hook' | 'quote') => void;
+  mutedCount?: number;
+  onOpenMutedShows?: () => void;
 }) {
   return (
     <>
@@ -273,6 +277,8 @@ export function ForYouModalsHost({
           isUsingExternal={isUsingExternal}
           onApply={onApplyFilters}
           onForceExternalSearch={onForceExternalSearch}
+          mutedCount={mutedCount}
+          onOpenMutedShows={onOpenMutedShows}
           onClose={() => onCloseAll('filters')}
         />
       )}

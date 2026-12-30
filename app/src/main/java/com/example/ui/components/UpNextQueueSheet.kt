@@ -23,7 +23,6 @@ import com.example.core.player.InterruptedEpisodeState
 import com.example.data.database.PodcastEpisode
 import com.example.ui.theme.*
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun UpNextQueueModalSheet(
     currentEpisode: PodcastEpisode?,
@@ -45,13 +44,10 @@ fun UpNextQueueModalSheet(
     onRemovePrevious: (PodcastEpisode) -> Unit = {},
     onOpenSmartQueueBuilder: (() -> Unit)? = null
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        containerColor = CleanSurface,
-        dragHandle = { BottomSheetDefaults.DragHandle(color = CleanOutline.copy(alpha = 0.3f)) }
-    ) {
+    AdaptiveQueueContainer(
+        onDismiss = onDismiss,
+        containerColor = CleanSurface
+    ) { _ ->
         UpNextQueueContent(
             currentEpisode = currentEpisode,
             waitingList = waitingList,
@@ -82,8 +78,7 @@ fun UpNextQueueModalSheet(
             onOpenSmartQueueBuilder = onOpenSmartQueueBuilder,
             modifier = Modifier
                 .fillMaxWidth()
-                .fillMaxHeight(0.85f)
-                .navigationBarsPadding()
+                .weight(1f)
         )
     }
 }
@@ -112,6 +107,9 @@ fun UpNextQueueContent(
 ) {
     var selectedTab by remember(initialTab) { mutableIntStateOf(initialTab.coerceIn(0, 1)) }
     var showClearConfirm by remember { mutableStateOf(false) }
+    val cappedPrevious = remember(previousEpisodes) {
+        previousEpisodes.distinctBy { it.id }.take(com.example.core.player.UpNextQueueStateHelper.MAX_PREVIOUS_SIZE)
+    }
 
     Column(
         modifier = modifier
@@ -294,7 +292,7 @@ fun UpNextQueueContent(
                     .testTag("queue_tab_previous"),
                 text = {
                     Text(
-                        text = "Anterior (${previousEpisodes.size})",
+                        text = "Anterior (${cappedPrevious.size})",
                         fontWeight = FontWeight.Bold,
                         fontSize = 13.sp
                     )
@@ -316,7 +314,7 @@ fun UpNextQueueContent(
             )
         } else {
             PreviousEpisodesPane(
-                previousEpisodes = previousEpisodes,
+                previousEpisodes = cappedPrevious,
                 onPlayPrevious = onPlayPrevious,
                 onPlayNext = onPlayNext,
                 onAddToQueue = onAddToQueue,

@@ -24,7 +24,7 @@ data class EnqueueActionResult(
 )
 
 object UpNextQueueStateHelper {
-    const val MAX_PREVIOUS_SIZE = 30
+    const val MAX_PREVIOUS_SIZE = 10
 
     fun enqueuePlayNext(
         waitingList: List<PodcastEpisode>,

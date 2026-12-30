@@ -14,6 +14,7 @@ import {
   X,
 } from 'lucide-react';
 import { PodcastArtwork } from './PodcastArtwork';
+import { MAX_HISTORY_ITEMS } from '../services/appStateHelpers';
 import type { ForYouAiHook, ForYouRecommendation } from '../services/forYouEngine';
 import { formatDurationMs } from '../services/rssAndProxy';
 import type { PodcastEpisode } from '../types/models';
@@ -177,51 +178,62 @@ export function ForYouQueueHistoryModal({
   onPlayHistoryEpisode: (ep: PodcastEpisode) => void;
   onClose: () => void;
 }) {
-  const [tab, setTab] = useState<'queue' | 'history'>('queue');
+  const [tab, setTab] = useState<'up_next' | 'previous'>('up_next');
+  const cappedHistory = Array.from(
+    new Map(historyEpisodes.map((ep) => [ep.id, ep])).values()
+  ).slice(0, MAX_HISTORY_ITEMS);
 
   return (
     <div
-      className="modal-backdrop"
+      className="queue-panel-backdrop"
       role="dialog"
       aria-modal="true"
-      aria-label="Fila e Histórico Para Você"
+      aria-label="Lista de Reprodução Para Você"
       onClick={onClose}
     >
       <div
-        className="modal-sheet"
+        className="queue-panel-sheet"
         onClick={(e) => e.stopPropagation()}
-        style={{ maxHeight: '84dvh', display: 'flex', flexDirection: 'column', gap: 12 }}
         data-testid="foryou_queue_history_modal"
       >
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-          <h2 style={{ margin: 0, fontSize: 18, fontWeight: 900 }}>Fila &amp; Histórico</h2>
-          <button type="button" className="icon-btn-uniform" onClick={onClose} aria-label="Fechar">
+        <div className="queue-panel-handle" aria-hidden="true" />
+        <div className="queue-panel-header">
+          <h2 style={{ margin: 0, fontSize: 18, fontWeight: 900, display: 'flex', alignItems: 'center', gap: 8 }}>
+            <ListMusic size={20} color="var(--primary)" /> Lista de Reprodução
+          </h2>
+          <button type="button" className="icon-btn-uniform" onClick={onClose} aria-label="Fechar lista de reprodução">
             <X size={20} />
           </button>
         </div>
 
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
+        <div className="queue-panel-tabs" role="tablist" aria-label="Secções da lista de reprodução">
           <button
             type="button"
-            className={`chip${tab === 'queue' ? ' selected' : ''}`}
-            onClick={() => setTab('queue')}
+            role="tab"
+            aria-selected={tab === 'up_next'}
+            className={`chip queue-panel-tab${tab === 'up_next' ? ' selected' : ''}`}
+            data-testid="foryou_queue_tab_up_next"
+            onClick={() => setTab('up_next')}
           >
-            <ListMusic size={15} /> Fila ({recommendations.length})
+            <ListMusic size={15} /> A Seguir ({recommendations.length})
           </button>
           <button
             type="button"
-            className={`chip${tab === 'history' ? ' selected' : ''}`}
-            onClick={() => setTab('history')}
+            role="tab"
+            aria-selected={tab === 'previous'}
+            className={`chip queue-panel-tab${tab === 'previous' ? ' selected' : ''}`}
+            data-testid="foryou_queue_tab_previous"
+            onClick={() => setTab('previous')}
           >
-            <History size={15} /> Histórico ({historyEpisodes.length})
+            <History size={15} /> Anterior ({cappedHistory.length})
           </button>
         </div>
 
-        <div style={{ overflowY: 'auto', display: 'grid', gap: 8 }}>
-          {tab === 'queue' ? (
+        <div className="queue-panel-body">
+          {tab === 'up_next' ? (
             recommendations.length === 0 ? (
-              <p style={{ margin: 12, textAlign: 'center', color: 'var(--text-secondary)', fontSize: 13 }}>
-                Fila vazia no momento.
+              <p style={{ margin: '24px 0', textAlign: 'center', color: 'var(--text-secondary)', fontSize: 13 }}>
+                A lista está vazia.
               </p>
             ) : (
               recommendations.map((rec, idx) => {
@@ -268,12 +280,12 @@ export function ForYouQueueHistoryModal({
                 );
               })
             )
-          ) : historyEpisodes.length === 0 ? (
-            <p style={{ margin: 12, textAlign: 'center', color: 'var(--text-secondary)', fontSize: 13 }}>
-              Nenhum episódio no histórico recente.
+          ) : cappedHistory.length === 0 ? (
+            <p style={{ margin: '24px 0', textAlign: 'center', color: 'var(--text-secondary)', fontSize: 13 }}>
+              Ainda não existem episódios anteriores.
             </p>
           ) : (
-            historyEpisodes.map((ep) => (
+            cappedHistory.map((ep) => (
               <button
                 key={ep.id}
                 type="button"

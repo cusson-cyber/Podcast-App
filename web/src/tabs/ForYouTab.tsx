@@ -10,8 +10,10 @@ import {
   ForYouHeaderAndPills,
   ForYouModalsHost,
 } from '../components/ForYouHeaderAndModals';
+import { MutedShowUndoBar, MutedShowsModal } from '../components/MutedShowsModal';
 import { PodcastArtwork } from '../components/PodcastArtwork';
 import type { ForYouRecommendation } from '../services/forYouEngine';
+import { dismissMutedUndo, unmuteAllShows, unmuteShow } from '../services/mutedShowsStore';
 import { isEpisodeFromSubscribedChannel } from '../services/subscriptionMatch';
 import { useForYouController } from '../services/useForYouController';
 import type { PodcastChannel, PodcastEpisode } from '../types/models';
@@ -33,11 +35,12 @@ export function ForYouTab({
   const [showFilters, setShowFilters] = useState(false);
   const [showCategoryPicker, setShowCategoryPicker] = useState(false);
   const [showQueueModal, setShowQueueModal] = useState(false);
+  const [showMutedModal, setShowMutedModal] = useState(false);
   const [quoteRec, setQuoteRec] = useState<ForYouRecommendation | null>(null);
   const [drawerMode, setDrawerMode] = useState<ForYouDrawerMode | null>(null);
 
   const anyModalOpen = Boolean(
-    showCategoryPicker || showFilters || showQueueModal || ctrl.hookModalRec || quoteRec
+    showCategoryPicker || showFilters || showQueueModal || showMutedModal || ctrl.hookModalRec || quoteRec
   );
 
   const activeEpId = audio.currentItem?.kind === 'episode' ? audio.currentItem.episode.id : null;
@@ -299,7 +302,25 @@ export function ForYouTab({
           else if (which === 'hook') ctrl.setHookModalRec(null);
           else setQuoteRec(null);
         }}
+        mutedCount={ctrl.mutedShows.length}
+        onOpenMutedShows={() => setShowMutedModal(true)}
       />
+
+      <MutedShowUndoBar
+        entry={ctrl.lastMutedEvent}
+        onUndo={(entry) => unmuteShow(entry.key)}
+        onDismiss={dismissMutedUndo}
+        aboveBottomNav
+      />
+
+      {showMutedModal && (
+        <MutedShowsModal
+          mutedShows={ctrl.mutedShows}
+          onUnmute={(entry) => unmuteShow(entry.key)}
+          onUnmuteAll={unmuteAllShows}
+          onClose={() => setShowMutedModal(false)}
+        />
+      )}
     </div>
   );
 }

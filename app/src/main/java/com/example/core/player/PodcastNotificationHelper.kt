@@ -24,7 +24,7 @@ import com.google.common.collect.ImmutableList
 
 internal object PodcastNotificationHelper {
 
-    private const val POCKETCASTS_CORAL_ACCENT = 0xFFF43E37.toInt()
+    private const val LYDRA_RED_ACCENT = 0xFFFF2A2A.toInt()
     private const val DARK_OBSIDIAN_BASE = 0xFF1D1E23.toInt()
     private const val LEGACY_MEDIA3_CHANNEL_ID = "default_channel_id"
     private val LEGACY_PLAYBACK_CHANNEL_IDS = setOf(
@@ -159,20 +159,20 @@ internal object PodcastNotificationHelper {
         )
 
         val playIcon = when {
-            isPlaying -> R.drawable.ic_pc_pause
+            isPlaying -> R.drawable.ic_player_pause
             isCompleted -> R.drawable.ic_replay_player
-            else -> R.drawable.ic_pc_play
+            else -> R.drawable.ic_player_play
         }
         val playTitle = when {
             isPlaying -> "Pausar"
             isCompleted -> "Repetir"
             else -> "Reproduzir"
         }
-        val favIcon = if (isFavorite) R.drawable.ic_pc_heart_filled else R.drawable.ic_pc_heart_outline
+        val favIcon = if (isFavorite) R.drawable.ic_player_heart_filled else R.drawable.ic_player_heart_outline
         val favTitle = if (isFavorite) "Remover favorito" else "Favoritar"
 
         val bitmap = PlaybackManager.activeEpisodeBitmap?.takeIf { !it.isRecycled }
-        val accentColor = resolvePocketCastsNotificationColor(PlaybackManager.activeEpisodeColor.value)
+        val accentColor = resolveNotificationAccentColor(PlaybackManager.activeEpisodeColor.value)
 
         val builder = NotificationCompat.Builder(context, channelId)
             .setSmallIcon(R.drawable.ic_notif_lydracast)
@@ -190,11 +190,11 @@ internal object PodcastNotificationHelper {
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setCategory(NotificationCompat.CATEGORY_TRANSPORT)
-            .addAction(R.drawable.ic_pc_skip_back_10, "-10s", backwardIntent)
+            .addAction(R.drawable.ic_player_skip_back_10, "-10s", backwardIntent)
             .addAction(playIcon, playTitle, playPauseIntent)
-            .addAction(R.drawable.ic_pc_skip_forward_30, "+30s", forwardIntent)
+            .addAction(R.drawable.ic_player_skip_forward_30, "+30s", forwardIntent)
             .addAction(favIcon, favTitle, favoriteIntent)
-            .addAction(R.drawable.ic_pc_close, "Fechar", stopIntent)
+            .addAction(R.drawable.ic_player_close, "Fechar", stopIntent)
 
         if (mediaLibrarySession != null) {
             val mediaStyle = MediaStyleNotificationHelper.MediaStyle(mediaLibrarySession)
@@ -243,9 +243,9 @@ internal object PodcastNotificationHelper {
         }
     }
 
-    internal fun resolvePocketCastsNotificationColor(dominantColor: Int): Int {
+    internal fun resolveNotificationAccentColor(dominantColor: Int): Int {
         if (dominantColor == Color.BLACK || dominantColor == Color.TRANSPARENT) {
-            return POCKETCASTS_CORAL_ACCENT
+            return LYDRA_RED_ACCENT
         }
         return ColorUtils.blendARGB(DARK_OBSIDIAN_BASE, dominantColor, 0.55f)
     }

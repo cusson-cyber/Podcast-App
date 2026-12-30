@@ -1,12 +1,9 @@
 import { useMemo, useState } from 'react';
 import {
   Bookmark,
-  Cloud,
   HardDrive,
   KeyRound,
-  LogOut,
   Mic2,
-  RefreshCw,
   Settings,
   ShieldCheck,
   Smartphone,
@@ -14,6 +11,7 @@ import {
   Trash2,
   User as UserIcon,
 } from 'lucide-react';
+import { ProfileAccountCard } from '../components/ProfileAccountCard';
 import { StorageManagerModal } from '../components/StorageManagerModal';
 import { useAppState } from '../services/appState';
 import { useAudioEngine } from '../services/audioEngine';
@@ -53,27 +51,21 @@ export function ProfileView({ onNavigate }: ProfileViewProps) {
   const [localAuthErr, setLocalAuthErr] = useState<string | null>(null);
   const visibleAuthError = localAuthErr || authError;
 
-  const syncBadgeColor =
-    syncState === 'synced'
-      ? 'var(--success)'
-      : syncState === 'syncing'
-        ? 'var(--primary)'
-        : syncState === 'error'
-          ? 'var(--live-red)'
-          : 'var(--text-secondary)';
-
   const configuredByokCount = useMemo(
     () => BYOK_PROVIDERS.filter((p) => Boolean(byokEntries[p.id].apiKey.trim())).length,
     [byokEntries]
   );
 
   const lastSyncLabel = useMemo(() => {
-    if (!lastSyncedAtMs) return 'Apenas local';
+    if (syncState === 'syncing') return 'A sincronizar com a cloud...';
+    if (syncState === 'offline') return 'Sem ligação · alterações guardadas localmente';
+    if (syncState === 'error') return 'Erro ao sincronizar · tente novamente';
+    if (!lastSyncedAtMs) return syncStatus || 'Apenas neste dispositivo';
     const dt = new Date(lastSyncedAtMs);
     const hh = String(dt.getHours()).padStart(2, '0');
     const mm = String(dt.getMinutes()).padStart(2, '0');
     return `Sincronizado às ${hh}:${mm}`;
-  }, [lastSyncedAtMs]);
+  }, [lastSyncedAtMs, syncState, syncStatus]);
 
   const pwaInfo = useMemo(() => {
     if (typeof window === 'undefined') return { standalone: false, isIosSafari: false };
@@ -191,38 +183,8 @@ export function ProfileView({ onNavigate }: ProfileViewProps) {
           </span>
         </div>
 
-        <div style={{ marginTop: 12, fontSize: 17, fontWeight: 900, zIndex: 2 }}>
+        <div className="profile-hero-name">
           {user?.displayName || 'Visitante'}
-        </div>
-        <div
-          style={{
-            marginTop: 4,
-            fontSize: 11,
-            color: 'var(--text-secondary)',
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: 6,
-            zIndex: 2,
-            flexWrap: 'wrap',
-            justifyContent: 'center',
-          }}
-        >
-          <span
-            className="chip tabular"
-            style={{
-              minHeight: 24,
-              padding: '0 8px',
-              fontSize: 10.5,
-              fontWeight: 700,
-              color: syncBadgeColor,
-              borderColor: syncBadgeColor,
-            }}
-            data-testid="profile_sync_badge"
-          >
-            <Cloud size={11} /> {syncStatus}
-          </span>
-          <span>{lastSyncLabel}</span>
-          {user?.email ? <span>· {user.email}</span> : null}
         </div>
 
         {topTopics[0] && (
@@ -230,89 +192,10 @@ export function ProfileView({ onNavigate }: ProfileViewProps) {
             MAIS OUVIDO: {topTopics[0][0].toUpperCase()}
           </div>
         )}
-
-        <div style={{ display: 'flex', gap: 8, marginTop: 12, zIndex: 2, flexWrap: 'wrap', justifyContent: 'center' }}>
-          <button
-            type="button"
-            className="quick-chip"
-            disabled={refreshing}
-            onClick={handleRefreshLibrary}
-            data-testid="profile_refresh_library_btn"
-          >
-            <RefreshCw size={14} /> {refreshing ? 'A atualizar...' : 'Atualizar biblioteca'}
-          </button>
-          {isFirebaseConfigured &&
-            (user ? (
-              <>
-                <button
-                  type="button"
-                  className="quick-chip coral"
-                  onClick={() => syncNow()}
-                  data-testid="profile_sync_now_btn"
-                >
-                  Sincronizar agora
-                </button>
-                <button
-                  type="button"
-                  className="quick-chip"
-                  onClick={() => signOutUser(stopAndClear)}
-                  data-testid="profile_sign_out_btn"
-                >
-                  <LogOut size={14} /> Sair
-                </button>
-              </>
-            ) : (
-              <button
-                type="button"
-                className="btn-primary"
-                style={{ minHeight: 42, fontSize: 13, borderRadius: 12 }}
-                data-testid="profile_google_signin_btn"
-                onClick={() => {
-                  setLocalAuthErr(null);
-                  clearAuthError();
-                  signInWithGoogle().catch((err) => {
-                    const msg = formatAuthError(err);
-                    setLocalAuthErr(msg);
-                    showToast(msg);
-                  });
-                }}
-              >
-                Entrar com Google
-              </button>
-            ))}
-        </div>
-
-        {!user && isFirebaseConfigured && (
-          <p style={{ margin: '8px 0 0', fontSize: 11.5, color: 'var(--text-secondary)', zIndex: 2, maxWidth: 320, textAlign: 'center', lineHeight: 1.4 }}>
-            Inicie sessão com Google para sincronizar subscrições, fila e progresso com o app Android em tempo real.
-          </p>
-        )}
-
-        {visibleAuthError && (
-          <div
-            role="alert"
-            style={{
-              marginTop: 10,
-              padding: '8px 12px',
-              borderRadius: 10,
-              border: '1px solid var(--live-red)',
-              background: 'var(--surface)',
-              color: 'var(--live-red)',
-              fontSize: 11.5,
-              lineHeight: 1.4,
-              maxWidth: 360,
-              textAlign: 'center',
-              zIndex: 2,
-            }}
-            data-testid="profile_auth_error"
-          >
-            {visibleAuthError}
-          </div>
-        )}
       </section>
 
       {/* Android ProfileStatsRow (3 compact stat cards) */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 6, marginBottom: 14 }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8, marginBottom: 14 }}>
         <div className="android-stat-card">
           <div className="android-stat-val tabular">{totalFormatted}</div>
           <div className="android-stat-label">Total ouvido</div>
@@ -326,6 +209,28 @@ export function ProfileView({ onNavigate }: ProfileViewProps) {
           <div className="android-stat-label">Favoritos</div>
         </div>
       </div>
+
+      {/* Unified Account & Cloud Sync Card */}
+      <ProfileAccountCard
+        user={user}
+        isFirebaseConfigured={isFirebaseConfigured}
+        syncState={syncState}
+        lastSyncLabel={lastSyncLabel}
+        refreshing={refreshing}
+        visibleAuthError={visibleAuthError}
+        onRefreshLibrary={handleRefreshLibrary}
+        onSyncNow={() => syncNow()}
+        onSignIn={() => {
+          setLocalAuthErr(null);
+          clearAuthError();
+          signInWithGoogle().catch((err) => {
+            const msg = formatAuthError(err);
+            setLocalAuthErr(msg);
+            showToast(msg);
+          });
+        }}
+        onSignOut={() => signOutUser(stopAndClear)}
+      />
 
       {/* Weekly Listening Chart */}
       <section className="card" style={{ marginBottom: 14 }}>

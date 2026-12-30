@@ -7,9 +7,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Brush
@@ -22,6 +24,9 @@ import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.example.data.api.NavigationStagingCache
 import com.example.data.database.PodcastEpisode
+import com.example.feature.discover.MutedShowsStore
+import com.example.feature.discover.components.MutedShowUndoBar
+import com.example.feature.discover.components.MutedShowsBottomSheet
 import com.example.ui.components.rememberAnimatedDynamicArtworkColors
 import com.example.ui.theme.CleanBackground
 import com.example.ui.theme.CleanPrimary
@@ -54,22 +59,25 @@ fun ForYouScreen(
     var showAboutApp by remember { mutableStateOf(false) }
     var showCategoryPicker by remember { mutableStateOf(false) }
     var showFiltersPicker by remember { mutableStateOf(false) }
+    var showMutedSheet by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { MutedShowsStore.ensureLoaded(context) }
+    val mutedShows by MutedShowsStore.mutedShows.collectAsStateWithLifecycle()
+    val lastMutedEvent by MutedShowsStore.lastMutedEvent.collectAsStateWithLifecycle()
+    LaunchedEffect(lastMutedEvent) {
+        if (lastMutedEvent != null) { delay(5000); MutedShowsStore.clearLastMutedEvent() }
+    }
     val mediaTools = rememberForYouMediaToolsState()
     val scope = rememberCoroutineScope()
 
-    BackHandler(enabled = showSummary != null || showDescription != null || showQueue || showAboutApp || showCategoryPicker || showFiltersPicker) {
-        if (showFiltersPicker) {
-            showFiltersPicker = false
-        } else if (showCategoryPicker) {
-            showCategoryPicker = false
-        } else if (showSummary != null) {
-            showSummary = null
-        } else if (showDescription != null) {
-            showDescription = null
-        } else if (showQueue) {
-            showQueue = false
-        } else if (showAboutApp) {
-            showAboutApp = false
+    BackHandler(enabled = showSummary != null || showDescription != null || showQueue || showAboutApp || showCategoryPicker || showFiltersPicker || showMutedSheet) {
+        when {
+            showMutedSheet -> showMutedSheet = false
+            showFiltersPicker -> showFiltersPicker = false
+            showCategoryPicker -> showCategoryPicker = false
+            showSummary != null -> showSummary = null
+            showDescription != null -> showDescription = null
+            showQueue -> showQueue = false
+            showAboutApp -> showAboutApp = false
         }
     }
 
@@ -87,14 +95,14 @@ fun ForYouScreen(
     val countryFilter by viewModel.forYouExternal.countryFilter.collectAsStateWithLifecycle()
     val pagerResetNonce by viewModel.forYouPagerResetNonce.collectAsStateWithLifecycle()
 
-    val filteredRecommendations = remember(recommendations, selectedCategory, durationFilter, languageFilter, countryFilter) {
+    val filteredRecommendations = remember(recommendations, selectedCategory, durationFilter, languageFilter, countryFilter, mutedShows) {
         viewModel.forYouExternal.filterRecommendations(
             items = recommendations,
             category = selectedCategory,
             duration = durationFilter,
             language = languageFilter,
             country = countryFilter
-        ).distinctBy { it.id }
+        ).distinctBy { it.id }.filterNot { MutedShowsStore.isMuted(it.feedUrl, it.author, mutedShows) }
     }
     val pagerState = key(selectedCategory, durationFilter, languageFilter, countryFilter, pagerResetNonce) {
         val safeInitialPage = if (filteredRecommendations.isEmpty()) 0 else {
@@ -424,9 +432,25 @@ fun ForYouScreen(
                     viewModel.forYouExternal.forceExternalSearch(selectedCategory) { viewModel.updateSelectedCategory(it) }
                     viewModel.retryForYouExternalFallback()
                 },
+                mutedCount = mutedShows.size,
+                onOpenMutedShows = { showMutedSheet = true },
                 onDismiss = { showFiltersPicker = false }
             )
         }
+        if (showMutedSheet) {
+            MutedShowsBottomSheet(
+                mutedShows = mutedShows,
+                onUnmute = { MutedShowsStore.unmute(context, it.key) },
+                onUnmuteAll = { MutedShowsStore.unmuteAll(context) },
+                onDismiss = { showMutedSheet = false }
+            )
+        }
+        MutedShowUndoBar(
+            entry = lastMutedEvent,
+            onUndo = { MutedShowsStore.unmute(context, it.key) },
+            onDismiss = { MutedShowsStore.clearLastMutedEvent() },
+            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 84.dp)
+        )
 
         ForYouDialogsHost(
             showQueue = showQueue,

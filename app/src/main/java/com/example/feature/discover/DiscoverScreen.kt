@@ -41,10 +41,13 @@ import com.example.feature.discover.components.DiscoverTodosBottomSheet
 import com.example.feature.discover.components.DiscoveryRegionBottomSheet
 import com.example.feature.discover.components.DiscoverSearchResultsContent
 import com.example.feature.discover.components.EmptySearchState
+import com.example.feature.discover.components.MutedShowUndoBar
+import com.example.feature.discover.components.MutedShowsBottomSheet
 import com.example.feature.discover.state.DiscoverUiIntent
 import com.example.feature.discover.state.DiscoverUiState
 import com.example.feature.discover.state.ViewMode
 import com.example.ui.components.ManualRssFeedDialog
+import kotlinx.coroutines.delay
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -62,7 +65,11 @@ fun DiscoverScreen(
     var showTodosSheet by remember { mutableStateOf(false) }
     var todosSheetStartMulti by remember { mutableStateOf(false) }
     var showRegionPicker by remember { mutableStateOf(false) }
+    var showMutedSheet by remember { mutableStateOf(false) }
     var showManualRssDialog by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { MutedShowsStore.ensureLoaded(context) }
+    val mutedShows by MutedShowsStore.mutedShows.collectAsStateWithLifecycle()
+    val lastMutedEvent by MutedShowsStore.lastMutedEvent.collectAsStateWithLifecycle()
     val selectedDiscoveryRegion = (uiState as? DiscoverUiState.Success)?.selectedDiscoveryRegion
         ?: DiscoveryRegionPrefs.get(context)
     var isSearchExpanded by rememberSaveable { mutableStateOf(searchQuery.isNotBlank()) }
@@ -96,8 +103,17 @@ fun DiscoverScreen(
         }
     }
 
-    BackHandler(enabled = isSearchExpanded || showTodosSheet || showRegionPicker) {
-        if (showRegionPicker) {
+    LaunchedEffect(lastMutedEvent) {
+        if (lastMutedEvent != null) {
+            delay(5000)
+            MutedShowsStore.clearLastMutedEvent()
+        }
+    }
+
+    BackHandler(enabled = isSearchExpanded || showTodosSheet || showRegionPicker || showMutedSheet) {
+        if (showMutedSheet) {
+            showMutedSheet = false
+        } else if (showRegionPicker) {
             showRegionPicker = false
         } else if (showTodosSheet) {
             showTodosSheet = false
@@ -147,7 +163,9 @@ fun DiscoverScreen(
                     } else {
                         showManualRssDialog = true
                     }
-                }
+                },
+                mutedCount = mutedShows.size,
+                onOpenMutedShows = { showMutedSheet = true }
             )
         }
     ) { paddingValues ->
@@ -171,7 +189,21 @@ fun DiscoverScreen(
                     }
                 }
                 is DiscoverUiState.Success -> {
-                    val hasRssBanner = state.isRssLoading || state.directRssChannel != null || state.rssError != null
+                    val visibleState = remember(state, mutedShows) {
+                        if (mutedShows.isEmpty()) state else state.copy(
+                            curatedChannels = state.curatedChannels.filterNot { MutedShowsStore.isMuted(it.feedUrl, it.title, mutedShows) },
+                            curatedFromRss = state.curatedFromRss.filterNot { MutedShowsStore.isMuted(it.feedUrl, it.title, mutedShows) },
+                            recommendedChannels = state.recommendedChannels.filterNot { MutedShowsStore.isMuted(it.feedUrl, it.title, mutedShows) },
+                            featuredChannels = state.featuredChannels.filterNot { MutedShowsStore.isMuted(it.feedUrl, it.title, mutedShows) },
+                            newAndNotable = state.newAndNotable.filterNot { MutedShowsStore.isMuted(it.feedUrl, it.title, mutedShows) },
+                            topCharts = state.topCharts.filterNot { MutedShowsStore.isMuted(it.feedUrl, it.title, mutedShows) },
+                            trendingNow = state.trendingNow.filterNot { MutedShowsStore.isMuted(it.feedUrl, it.title, mutedShows) },
+                            expandedChannels = state.expandedChannels.filterNot { MutedShowsStore.isMuted(it.feedUrl, it.title, mutedShows) },
+                            searchResults = state.searchResults.filterNot { MutedShowsStore.isMuted(it.feedUrl, it.title, mutedShows) },
+                            appleSearchResults = state.appleSearchResults.filterNot { MutedShowsStore.isMuted(it.feedUrl, it.title, mutedShows) }
+                        )
+                    }
+                    val hasRssBanner = visibleState.isRssLoading || visibleState.directRssChannel != null || visibleState.rssError != null
 
                     Column(modifier = Modifier.fillMaxSize()) {
                         if (hasRssBanner) {
@@ -192,21 +224,21 @@ fun DiscoverScreen(
                             val directRssKey = state.directRssChannel?.feedUrl?.let {
                                 AppleDirectorySearchDataSource.normalizeFeedUrlKey(it)
                             }.orEmpty()
-                            val localResults = state.searchResults.filterNot {
+                            val localResults = visibleState.searchResults.filterNot {
                                 val chKey = AppleDirectorySearchDataSource.normalizeFeedUrlKey(it.feedUrl)
-                                state.directRssChannel != null && (it.feedUrl == state.directRssChannel.feedUrl || (directRssKey.isNotBlank() && chKey == directRssKey))
+                                visibleState.directRssChannel != null && (it.feedUrl == visibleState.directRssChannel.feedUrl || (directRssKey.isNotBlank() && chKey == directRssKey))
                             }
-                            val appleResults = state.appleSearchResults
+                            val appleResults = visibleState.appleSearchResults
                             val hasAnyResults = localResults.isNotEmpty() || appleResults.isNotEmpty()
                             val isShortKeyword = !OpmlManager.looksLikeFeedOrUrl(trimmedQuery) &&
                                 trimmedQuery.length < AppleDirectorySearchDataSource.MIN_QUERY_LENGTH
 
                             when {
-                                !hasAnyResults && state.isAppleSearching -> {
+                                !hasAnyResults && visibleState.isAppleSearching -> {
                                     DiscoverSearchResultsContent(
                                         localResults = emptyList(),
                                         appleResults = emptyList(),
-                                        subscribedChannelIds = state.subscribedChannelIds,
+                                        subscribedChannelIds = visibleState.subscribedChannelIds,
                                         isAppleSearching = true,
                                         appleSearchError = null,
                                         viewMode = viewMode,
@@ -215,9 +247,9 @@ fun DiscoverScreen(
                                         onRetryAppleSearch = { viewModel.handleIntent(DiscoverUiIntent.RetryAppleSearch) }
                                     )
                                 }
-                                !hasAnyResults && state.appleSearchError != null && !hasRssBanner -> {
+                                !hasAnyResults && visibleState.appleSearchError != null && !hasRssBanner -> {
                                     DiscoverAppleErrorEmptyState(
-                                        errorMessage = state.appleSearchError,
+                                        errorMessage = visibleState.appleSearchError,
                                         onClearSearch = { viewModel.handleIntent(DiscoverUiIntent.Search("")) },
                                         onRetryAppleSearch = { viewModel.handleIntent(DiscoverUiIntent.RetryAppleSearch) }
                                     )
@@ -232,13 +264,13 @@ fun DiscoverScreen(
                                         onTryAsRssUrl = { viewModel.handleIntent(DiscoverUiIntent.SubmitRssUrl(trimmedQuery)) }
                                     )
                                 }
-                                hasAnyResults || state.isAppleSearching || state.appleSearchError != null -> {
+                                hasAnyResults || visibleState.isAppleSearching || visibleState.appleSearchError != null -> {
                                     DiscoverSearchResultsContent(
                                         localResults = localResults,
                                         appleResults = appleResults,
-                                        subscribedChannelIds = state.subscribedChannelIds,
-                                        isAppleSearching = state.isAppleSearching,
-                                        appleSearchError = state.appleSearchError,
+                                        subscribedChannelIds = visibleState.subscribedChannelIds,
+                                        isAppleSearching = visibleState.isAppleSearching,
+                                        appleSearchError = visibleState.appleSearchError,
                                         viewMode = viewMode,
                                         onNavigateToPodcast = navigateToPodcastAction,
                                         onToggleSubscription = { viewModel.handleIntent(DiscoverUiIntent.ToggleSubscription(it)) },
@@ -246,13 +278,13 @@ fun DiscoverScreen(
                                     )
                                 }
                             }
-                        } else if (state.curatedChannels.isEmpty() && state.topCharts.isEmpty() && state.featuredChannels.isEmpty()) {
+                        } else if (visibleState.curatedChannels.isEmpty() && visibleState.topCharts.isEmpty() && visibleState.featuredChannels.isEmpty()) {
                             DiscoverEmptyCatalogState(
                                 onRefresh = { viewModel.handleIntent(DiscoverUiIntent.Refresh) }
                             )
                         } else {
                             DiscoverContent(
-                                state = state,
+                                state = visibleState,
                                 viewMode = viewMode,
                                 searchQuery = searchQuery,
                                 onQueryChange = { viewModel.handleIntent(DiscoverUiIntent.Search(it)) },
@@ -274,6 +306,14 @@ fun DiscoverScreen(
                     }
                 }
             }
+            MutedShowUndoBar(
+                entry = lastMutedEvent,
+                onUndo = { entry -> MutedShowsStore.unmute(context, entry.key) },
+                onDismiss = { MutedShowsStore.clearLastMutedEvent() },
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 12.dp)
+            )
         }
     }
 
@@ -323,6 +363,15 @@ fun DiscoverScreen(
                 viewModel.handleIntent(DiscoverUiIntent.SelectDiscoveryRegion(region))
             },
             onDismiss = { showRegionPicker = false }
+        )
+    }
+
+    if (showMutedSheet) {
+        MutedShowsBottomSheet(
+            mutedShows = mutedShows,
+            onUnmute = { entry -> MutedShowsStore.unmute(context, entry.key) },
+            onUnmuteAll = { MutedShowsStore.unmuteAll(context) },
+            onDismiss = { showMutedSheet = false }
         )
     }
 }

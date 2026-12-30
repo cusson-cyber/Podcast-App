@@ -77,7 +77,9 @@ internal fun PreviousEpisodesPane(
         if (CleanPrimary.luminance() > 0.55f) Color(0xFF111827) else Color.White
     }
 
-    val safePrevious = remember(previousEpisodes) { previousEpisodes.distinctBy { it.id } }
+    val safePrevious = remember(previousEpisodes) {
+        previousEpisodes.distinctBy { it.id }.take(com.example.core.player.UpNextQueueStateHelper.MAX_PREVIOUS_SIZE)
+    }
     LazyColumn(
         modifier = modifier,
         verticalArrangement = Arrangement.spacedBy(8.dp),

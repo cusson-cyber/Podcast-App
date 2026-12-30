@@ -31,6 +31,8 @@ import {
   toSubscribedChannelSummary,
 } from './syncService';
 
+export const MAX_HISTORY_ITEMS = 10;
+
 export function getLocalStateKey(uid?: string | null): string {
   const clean = (uid || '').trim();
   return `lydra_web_state_v3_${clean || 'guest'}`;
@@ -215,6 +217,9 @@ export function loadInitialState(uid?: string | null): LocalPersistedState {
         ? stripFictitiousRadios(saved.customRadios)
         : [],
       savedEpisodeIds: Array.isArray(saved.savedEpisodeIds) ? saved.savedEpisodeIds : [],
+      historyEpisodeIds: Array.isArray(saved.historyEpisodeIds)
+        ? Array.from(new Set(saved.historyEpisodeIds)).slice(0, MAX_HISTORY_ITEMS)
+        : [],
       episodePlayedAt: saved.episodePlayedAt ?? {},
       magicMixes: Array.isArray(saved.magicMixes) ? saved.magicMixes : [],
     };
@@ -272,7 +277,7 @@ export function buildBackupPayload(
     episodeProgress: s.episodeProgress,
     likedEpisodeIds: s.likedEpisodeIds,
     savedEpisodeIds: s.savedEpisodeIds,
-    historyEpisodeIds: s.historyEpisodeIds,
+    historyEpisodeIds: Array.from(new Set(s.historyEpisodeIds)).slice(0, MAX_HISTORY_ITEMS),
     completedEpisodeIds: s.completedEpisodeIds,
     queue: s.queue,
     bookmarks: s.bookmarks,
@@ -354,7 +359,7 @@ export function mergeRemoteBackup(
           ? [...(remote.historyEpisodeIds ?? []), ...prev.historyEpisodeIds]
           : [...prev.historyEpisodeIds, ...(remote.historyEpisodeIds ?? [])]
       )
-    ).slice(0, 200),
+    ).slice(0, MAX_HISTORY_ITEMS),
     completedEpisodeIds: Array.from(
       new Set([...prev.completedEpisodeIds, ...(remote.completedEpisodeIds ?? [])])
     ),

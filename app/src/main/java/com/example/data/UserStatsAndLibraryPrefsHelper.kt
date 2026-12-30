@@ -181,7 +181,9 @@ internal object UserStatsAndLibraryPrefsHelper {
             }
             current.remove(episodeId)
             current.add(0, episodeId)
-            prefs[UserPreferencesRepository.HISTORY_EPISODE_IDS_JSON_KEY] = json.encodeToString(current.take(100))
+            prefs[UserPreferencesRepository.HISTORY_EPISODE_IDS_JSON_KEY] = json.encodeToString(
+                current.take(com.example.core.player.UpNextQueueStateHelper.MAX_PREVIOUS_SIZE)
+            )
         }
     }
 
@@ -196,11 +198,12 @@ internal object UserStatsAndLibraryPrefsHelper {
                 mutableMapOf()
             }
             current[episode.id] = snapshot
-            if (current.size > 100) {
+            val maxItems = com.example.core.player.UpNextQueueStateHelper.MAX_PREVIOUS_SIZE
+            if (current.size > maxItems) {
                 val idsOrder = runCatching {
                     json.decodeFromString<List<String>>(prefs[UserPreferencesRepository.HISTORY_EPISODE_IDS_JSON_KEY] ?: "[]")
                 }.getOrDefault(emptyList())
-                val keepKeys = (listOf(episode.id) + idsOrder).distinct().take(100).toSet()
+                val keepKeys = (listOf(episode.id) + idsOrder).distinct().take(maxItems).toSet()
                 current.keys.retainAll(keepKeys)
             }
             prefs[UserPreferencesRepository.HISTORY_SNAPSHOTS_JSON_KEY] = json.encodeToString(current)

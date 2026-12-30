@@ -70,7 +70,15 @@ internal fun ForYouBottomControlsFooter(
             isSummarizing = isSummarizing,
             onToggleLike = { rec -> viewModel.toggleLikeRecommendation(rec) },
             onToggleSave = { rec -> viewModel.toggleSaveRecommendation(rec) },
-            onDislike = { showId, category -> viewModel.dislikeShow(showId, category) },
+            onDislike = { showId, category ->
+                com.example.feature.discover.MutedShowsStore.mute(
+                    context = context,
+                    name = currentRec?.author?.ifBlank { showId } ?: showId,
+                    feedUrl = currentRec?.feedUrl.orEmpty(),
+                    artworkUrl = currentRec?.imageUrl.orEmpty()
+                )
+                viewModel.dislikeShow(showId, category)
+            },
             onShare = { rec ->
                 val isActive = activePreviewId == rec.id
                 val livePos = PlaybackManager.currentPositionMs.value

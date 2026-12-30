@@ -64,7 +64,7 @@ import com.example.ui.theme.CleanTextSecondary
 import com.example.ui.theme.IndustrialPlay
 
 /**
- * Pocket Casts-style Episode Detail playback control rail:
+ * Episode Detail playback control rail:
  * - Centered circular Play / Pause button (>= 64.dp visual & touch target).
  * - Full-width thin horizontal divider aligned through the exact vertical center of Play.
  * - Flanking symmetrical secondary controls directly below the divider:

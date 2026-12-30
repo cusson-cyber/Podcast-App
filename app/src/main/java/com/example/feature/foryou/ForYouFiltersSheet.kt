@@ -19,6 +19,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CloudDownload
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -50,6 +51,8 @@ fun ForYouFiltersPickerSheet(
     onLanguageSelected: (ForYouLanguageFilter) -> Unit,
     onCountrySelected: (ForYouCountryFilter) -> Unit,
     onForceExternalSearch: () -> Unit,
+    mutedCount: Int = 0,
+    onOpenMutedShows: () -> Unit = {},
     onDismiss: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -256,6 +259,48 @@ fun ForYouFiltersPickerSheet(
                             maxLines = 2
                         )
                     }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            Surface(
+                onClick = {
+                    onDismiss()
+                    onOpenMutedShows()
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .defaultMinSize(minHeight = 48.dp)
+                    .testTag("foryou_muted_shows_btn"),
+                shape = RoundedCornerShape(16.dp),
+                color = pillPalette.inactiveContainer,
+                border = BorderStroke(1.dp, pillPalette.inactiveBorder)
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.VisibilityOff,
+                        contentDescription = null,
+                        tint = pillPalette.inactiveIconTint,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Text(
+                        text = if (mutedCount > 0) "Canais ocultos ($mutedCount)" else "Canais ocultos",
+                        fontWeight = FontWeight.SemiBold,
+                        color = CleanTextPrimary,
+                        fontSize = 13.5.sp,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Text(
+                        text = "Gerir",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = pillPalette.inactiveIconTint
+                    )
                 }
             }
         }

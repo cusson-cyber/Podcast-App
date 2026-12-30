@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { LYDRA_CATEGORIES } from '../data/curatedData';
 import { useAppState } from './appState';
+import { MAX_HISTORY_ITEMS } from './appStateHelpers';
 import { useAudioEngine } from './audioEngine';
 import {
   buildForYouFeed,
@@ -19,6 +20,7 @@ import {
 } from './forYouEngine';
 import { generateForYouHook, searchExternalForYouEpisodes } from './forYouExternalService';
 import { readCachedSheetCatalog } from './lydraSheetService';
+import { isShowMuted, muteShow, useMutedShows } from './mutedShowsStore';
 import type { PodcastChannel, PodcastEpisode } from '../types/models';
 
 const SPEED_STEPS = [0.8, 1, 1.25, 1.5, 1.75, 2];
@@ -40,6 +42,7 @@ export function useForYouController() {
   const audio = useAudioEngine();
 
   const uid = user?.uid ?? null;
+  const { mutedShows, lastMutedEvent } = useMutedShows();
   const lastTrackedEpRef = useRef<string | null>(null);
   const autoPreparedInitialRef = useRef(false);
 
@@ -94,12 +97,13 @@ export function useForYouController() {
         durationFilter: state.forYouDuration,
         getEffectiveCategory,
         refreshSalt,
-      }),
+      }).filter((rec) => !isShowMuted(rec.episode.feedUrl, rec.episode.creatorName, mutedShows)),
     [
       completedSet,
       externalEpisodes,
       getEffectiveCategory,
       likedSet,
+      mutedShows,
       profile,
       refreshSalt,
       state.episodes,
@@ -261,7 +265,8 @@ export function useForYouController() {
 
   const historyEpisodes = useMemo(
     () =>
-      state.historyEpisodeIds
+      Array.from(new Set(state.historyEpisodeIds))
+        .slice(0, MAX_HISTORY_ITEMS)
         .map((id) => state.episodes.find((e) => e.id === id))
         .filter((e): e is PodcastEpisode => Boolean(e)),
     [state.episodes, state.historyEpisodeIds]
@@ -270,6 +275,8 @@ export function useForYouController() {
   return {
     state,
     audio,
+    mutedShows,
+    lastMutedEvent,
     categories,
     recommendations,
     items,
@@ -308,8 +315,35 @@ export function useForYouController() {
     },
     dislikeActive: (rec: ForYouRecommendation) => {
       setProfile((p) => learnOnDislike(p, rec.episode, rec.category, uid));
-      showToast(`Menos episódios de "${rec.episode.creatorName}".`);
-      if (safeIndex + 1 < items.length) handleSlideChange(safeIndex + 1);
+      const targetFeed = rec.episode.feedUrl;
+      const targetName = rec.episode.creatorName;
+      const nextRec =
+        items.find(
+          (candidate, idx) =>
+            idx > safeIndex &&
+            candidate.episode.id !== rec.episode.id &&
+            (candidate.episode.feedUrl !== targetFeed || !targetFeed) &&
+            candidate.episode.creatorName.toLowerCase() !== targetName.toLowerCase()
+        ) ??
+        items.find(
+          (candidate, idx) =>
+            idx < safeIndex &&
+            candidate.episode.id !== rec.episode.id &&
+            (candidate.episode.feedUrl !== targetFeed || !targetFeed) &&
+            candidate.episode.creatorName.toLowerCase() !== targetName.toLowerCase()
+        );
+      muteShow({
+        name: targetName,
+        feedUrl: targetFeed,
+        artworkUrl: rec.episode.creatorAvatar,
+      });
+      if (nextRec) {
+        const nextIdx = Math.max(0, Math.min(safeIndex, Math.max(0, items.length - 2)));
+        setActiveIndex(nextIdx);
+        const isCurrentLoaded =
+          audio.currentItem?.kind === 'episode' && audio.currentItem.episode.id === rec.episode.id;
+        if (isCurrentLoaded) activateEpisodeForRec(nextRec);
+      }
     },
     subscribeActive: (rec: ForYouRecommendation) => {
       const e = rec.episode;

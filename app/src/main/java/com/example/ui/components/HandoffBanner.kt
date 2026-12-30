@@ -11,7 +11,6 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
@@ -22,7 +21,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -56,101 +54,116 @@ fun CrossDeviceHandoffBanner(
         modifier = modifier
     ) {
         if (candidate != null) {
-            val primaryMessage = PlaybackHandoffPlanner.buildBannerMessage(
-                episodeTitle = candidate.episodeTitle,
-                positionMs = candidate.positionMs
-            )
+            val formattedTime = PlaybackHandoffPlanner.formatPlaybackTime(candidate.positionMs)
+            val sourceLabel = candidate.sourceDeviceName.trim()
+                .takeIf { it.isNotBlank() && it != "outro dispositivo" }
+                ?.uppercase()
+                ?: "OUTRO DISPOSITIVO"
+
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .widthIn(max = 580.dp)
+                    .widthIn(max = 600.dp)
                     .testTag("cross_device_handoff_banner")
                     .clickable { onResume(candidate) },
                 shape = RoundedCornerShape(16.dp),
-                color = CleanSurface.copy(alpha = 0.97f),
-                tonalElevation = 6.dp,
-                shadowElevation = 8.dp,
+                color = CleanSurface,
+                tonalElevation = 4.dp,
+                shadowElevation = 6.dp,
                 border = BorderStroke(1.dp, CleanPrimary.copy(alpha = 0.35f))
             ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                        .padding(start = 12.dp, top = 10.dp, bottom = 10.dp, end = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Box(
-                        modifier = Modifier.size(42.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        if (candidate.artworkUrl.isNotBlank()) {
-                            AsyncImage(
-                                model = candidate.artworkUrl,
-                                contentDescription = candidate.episodeTitle,
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier
-                                    .size(40.dp)
-                                    .clip(RoundedCornerShape(10.dp))
-                            )
-                        } else {
-                            Box(
-                                modifier = Modifier
-                                    .size(40.dp)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(CleanPrimary.copy(alpha = 0.16f)),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Filled.Devices,
-                                    contentDescription = null,
-                                    tint = CleanPrimary,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                        }
-
+                    if (candidate.artworkUrl.isNotBlank()) {
+                        AsyncImage(
+                            model = candidate.artworkUrl,
+                            contentDescription = candidate.episodeTitle,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .size(48.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(CleanOutline.copy(alpha = 0.12f))
+                        )
+                    } else {
                         Box(
                             modifier = Modifier
-                                .align(Alignment.BottomEnd)
-                                .size(18.dp)
-                                .clip(CircleShape)
-                                .background(CleanPrimary),
+                                .size(48.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(CleanPrimary.copy(alpha = 0.14f)),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
                                 imageVector = Icons.Filled.Devices,
-                                contentDescription = "Outro dispositivo",
-                                tint = Color.White,
-                                modifier = Modifier.size(11.dp)
+                                contentDescription = null,
+                                tint = CleanPrimary,
+                                modifier = Modifier.size(22.dp)
                             )
                         }
                     }
 
                     Column(
                         modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                        verticalArrangement = Arrangement.spacedBy(3.dp)
                     ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Devices,
+                                contentDescription = null,
+                                tint = CleanPrimary,
+                                modifier = Modifier.size(12.dp)
+                            )
+                            Text(
+                                text = sourceLabel,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 0.6.sp,
+                                color = CleanPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false)
+                            )
+                            Surface(
+                                shape = RoundedCornerShape(6.dp),
+                                color = CleanPrimary.copy(alpha = 0.14f)
+                            ) {
+                                Text(
+                                    text = formattedTime,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = CleanPrimary,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                    maxLines = 1
+                                )
+                            }
+                        }
+
                         Text(
-                            text = primaryMessage,
-                            fontSize = 12.5.sp,
-                            lineHeight = 16.sp,
+                            text = candidate.episodeTitle,
+                            fontSize = 13.5.sp,
+                            lineHeight = 18.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = CleanTextPrimary,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        val deviceHint = if (candidate.sourceDeviceName != "outro dispositivo") {
-                            "${candidate.authorName} • ${candidate.sourceDeviceName}"
-                        } else {
-                            candidate.authorName
-                        }
-                        Text(
-                            text = deviceHint,
-                            fontSize = 11.sp,
-                            color = CleanTextSecondary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
+
+                        if (candidate.authorName.isNotBlank()) {
+                            Text(
+                                text = candidate.authorName,
+                                fontSize = 12.sp,
+                                color = CleanTextSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
 
                     FilledTonalButton(

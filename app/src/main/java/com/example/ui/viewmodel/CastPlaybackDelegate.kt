@@ -199,7 +199,7 @@ internal class CastPlaybackDelegate(
                     repository.getEpisodeById(id)
                         ?: snapshots[id]?.toPodcastEpisode(0L)
                         ?: resolveEpisodeById(id)
-                }
+                }.distinctBy { it.id }.take(UpNextQueueStateHelper.MAX_PREVIOUS_SIZE)
                 if (hydratedPrev.isNotEmpty()) {
                     _previousEpisodes.value = hydratedPrev
                 }
@@ -292,19 +292,20 @@ internal class CastPlaybackDelegate(
         previous: List<PodcastEpisode>,
         interrupted: InterruptedEpisodeState?
     ) {
+        val cappedPrevious = previous.distinctBy { it.id }.take(UpNextQueueStateHelper.MAX_PREVIOUS_SIZE)
         _waitingList.value = waiting
-        _previousEpisodes.value = previous
+        _previousEpisodes.value = cappedPrevious
         _interruptedEpisode.value = interrupted
         PlaybackManager.setQueue(waiting)
         scope.launch(NonCancellable + Dispatchers.IO) {
             runCatching {
                 userPrefs.updateQueue(waiting.map { it.id })
-                userPrefs.updatePreviousQueue(previous.map { it.id })
+                userPrefs.updatePreviousQueue(cappedPrevious.map { it.id })
                 userPrefs.saveInterruptedState(
                     snapshot = interrupted?.episode?.let { ActiveEpisodeSnapshotDto.fromEpisode(it) },
                     positionMs = interrupted?.positionMs ?: 0L
                 )
-                val allToCache = waiting + previous + listOfNotNull(
+                val allToCache = waiting + cappedPrevious + listOfNotNull(
                     PlaybackManager.mainActiveEpisode.value,
                     interrupted?.episode,
                     _pendingReturnEpisode.value?.episode

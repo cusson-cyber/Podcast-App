@@ -129,7 +129,7 @@ class UserPreferencesRepository(internal val context: Context) {
 
     val playbackSpeedFlow: Flow<Float> = context.dataStore.data.map { it[PLAYBACK_SPEED_KEY] ?: 1.0f }
     val queueFlow: Flow<List<String>> = context.dataStore.data.map { it[QUEUE_KEY]?.split(",")?.filter { id -> id.isNotEmpty() } ?: emptyList() }
-    val previousQueueFlow: Flow<List<String>> = context.dataStore.data.map { it[PREVIOUS_QUEUE_KEY]?.split(",")?.filter { id -> id.isNotEmpty() } ?: emptyList() }
+    val previousQueueFlow: Flow<List<String>> = context.dataStore.data.map { it[PREVIOUS_QUEUE_KEY]?.split(",")?.filter { id -> id.isNotEmpty() }?.distinct()?.take(com.example.core.player.UpNextQueueStateHelper.MAX_PREVIOUS_SIZE) ?: emptyList() }
     val selectedTopicFlow: Flow<String?> = context.dataStore.data.map { it[SELECTED_TOPIC_KEY] }
     val forYouSelectedCategoryFlow: Flow<String?> = context.dataStore.data.map { it[FOR_YOU_SELECTED_CATEGORY_KEY] }
     val skipIntroMsFlow: Flow<Long> = context.dataStore.data.map { it[SKIP_INTRO_MS_KEY] ?: 0L }
@@ -316,7 +316,7 @@ class UserPreferencesRepository(internal val context: Context) {
         UserPlaybackPreferencesHelper.updateQueue(context, fastPrefs, queue)
 
     suspend fun updatePreviousQueue(queue: List<String>) {
-        context.dataStore.edit { it[PREVIOUS_QUEUE_KEY] = queue.take(30).joinToString(",") }
+        context.dataStore.edit { it[PREVIOUS_QUEUE_KEY] = queue.distinct().take(com.example.core.player.UpNextQueueStateHelper.MAX_PREVIOUS_SIZE).joinToString(",") }
     }
 
     suspend fun getQueueSnapshots(): Map<String, ActiveEpisodeSnapshotDto> =
@@ -438,8 +438,7 @@ class UserPreferencesRepository(internal val context: Context) {
     }
 
     val historyEpisodeIdsFlow: Flow<List<String>> = context.dataStore.data.map {
-        runCatching { json.decodeFromString<List<String>>(it[HISTORY_EPISODE_IDS_JSON_KEY] ?: "[]") }
-            .getOrDefault(emptyList())
+        runCatching { json.decodeFromString<List<String>>(it[HISTORY_EPISODE_IDS_JSON_KEY] ?: "[]") }.getOrDefault(emptyList()).distinct().take(com.example.core.player.UpNextQueueStateHelper.MAX_PREVIOUS_SIZE)
     }
 
     suspend fun addToHistory(episodeId: String) =
@@ -452,7 +451,7 @@ class UserPreferencesRepository(internal val context: Context) {
         UserStatsAndLibraryPrefsHelper.getHistorySnapshots(context, json)
 
     suspend fun updateHistory(ids: List<String>) {
-        context.dataStore.edit { it[HISTORY_EPISODE_IDS_JSON_KEY] = json.encodeToString(ids.take(100)) }
+        context.dataStore.edit { it[HISTORY_EPISODE_IDS_JSON_KEY] = json.encodeToString(ids.distinct().take(com.example.core.player.UpNextQueueStateHelper.MAX_PREVIOUS_SIZE)) }
     }
 
     val hasCleanedDefaultsFlow: Flow<Boolean> = context.dataStore.data.map { it[HAS_CLEANED_DEFAULTS_KEY] ?: false }

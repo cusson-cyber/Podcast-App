@@ -34,7 +34,9 @@ export function buildNonProgressSyncKey(s: LocalPersistedState): string {
 export function resolveRemoteHandoffCandidate(
   remote: Partial<UserBackupPayload>,
   uid: string,
-  targetState: LocalPersistedState
+  targetState: LocalPersistedState,
+  activeEpisodeId?: string | null,
+  isPlayingLocally?: boolean
 ): PlaybackHandoffCandidate | null {
   if (!remote.activeEpisodeId || !remote.lastDeviceId || remote.lastDeviceId === 'lydra-web-pwa') {
     return null;
@@ -42,6 +44,7 @@ export function resolveRemoteHandoffCandidate(
   const posMs = Math.max(0, Math.trunc(Number(remote.lastPlaybackPositionMs) || 0));
   if (posMs <= 0) return null;
   if (targetState.completedEpisodeIds.includes(remote.activeEpisodeId)) return null;
+  if (isPlayingLocally && activeEpisodeId === remote.activeEpisodeId) return null;
 
   const remoteUpdatedAt = Math.trunc(Number(remote.lastUpdated) || 0);
   const remotePlaybackAt = Math.trunc(Number(remote.activePlaybackUpdatedAt) || remoteUpdatedAt);
@@ -57,6 +60,9 @@ export function resolveRemoteHandoffCandidate(
   const snapEp = snapshotToEpisode(remote.activeEpisodeSnapshot);
   const resolvedEp = targetState.episodes.find((e) => e.id === remote.activeEpisodeId) ?? snapEp;
   if (!resolvedEp) return null;
+
+  const durationMs = Math.max(0, resolvedEp.fullDurationMs || 0);
+  if (durationMs > 0 && posMs >= durationMs - 10_000) return null;
 
   return {
     episodeId: remote.activeEpisodeId,

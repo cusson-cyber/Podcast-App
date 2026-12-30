@@ -47,8 +47,6 @@ object OpmlManager {
 
         if (clean.startsWith("feed://", ignoreCase = true)) {
             clean = "https://" + clean.substring(7)
-        } else if (clean.startsWith("pcast://", ignoreCase = true)) {
-            clean = "https://" + clean.substring(8)
         }
 
         return if (clean.startsWith("http://", ignoreCase = true) ||
@@ -79,8 +77,7 @@ object OpmlManager {
         val lower = trimmed.lowercase(Locale.US)
         if (lower.startsWith("http://") ||
             lower.startsWith("https://") ||
-            lower.startsWith("feed://") ||
-            lower.startsWith("pcast://")
+            lower.startsWith("feed://")
         ) {
             return lower.length > 10
         }
@@ -94,7 +91,6 @@ object OpmlManager {
             lower.contains("anchor.fm") ||
             lower.contains("podcasts.apple.com") ||
             lower.contains("open.spotify.com") ||
-            lower.contains("pca.st") ||
             lower.contains("megaphone.fm") ||
             lower.contains("simplecast.com") ||
             lower.contains("omny.fm") ||

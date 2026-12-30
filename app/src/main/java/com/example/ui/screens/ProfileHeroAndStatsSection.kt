@@ -135,7 +135,7 @@ internal fun ProfileHeroHeader(
 
             IconButton(
                 onClick = onOpenSettings,
-                modifier = Modifier.size(36.dp)
+                modifier = Modifier.size(48.dp)
             ) {
                 Icon(
                     imageVector = Icons.Filled.Settings,
@@ -191,16 +191,16 @@ internal fun ProfileHeroHeader(
                 Surface(
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
-                        .offset(x = 6.dp, y = (-6).dp),
+                        .offset(x = 8.dp, y = (-4).dp),
                     shape = RoundedCornerShape(8.dp),
-                    color = Color(0xFFEF9F27),
+                    color = com.example.ui.theme.CleanGold,
                     border = BorderStroke(1.5.dp, CleanBackground),
                     shadowElevation = 4.dp
                 ) {
                     Text(
                         text = "🔥 $streakDays",
-                        fontSize = 9.sp,
-                        color = Color.White,
+                        fontSize = 11.sp,
+                        color = CleanBackground,
                         fontWeight = FontWeight.Black,
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                     )
@@ -210,23 +210,23 @@ internal fun ProfileHeroHeader(
             Spacer(modifier = Modifier.height(12.dp))
             Text(
                 text = userName ?: "Visitante",
-                fontSize = 17.sp,
+                fontSize = 18.sp,
                 color = CleanTextPrimary,
-                fontWeight = FontWeight.Black
+                fontWeight = FontWeight.Bold
             )
 
             topPodcastName?.let { topName ->
                 Surface(
                     modifier = Modifier.padding(top = 6.dp),
-                    color = CleanPrimary.copy(alpha = 0.15f),
+                    color = CleanPrimary.copy(alpha = 0.14f),
                     shape = RoundedCornerShape(8.dp),
                     border = BorderStroke(0.5.dp, CleanPrimary.copy(alpha = 0.3f))
                 ) {
                     Text(
                         text = "MAIS OUVIDO: ${topName.uppercase()}",
-                        fontSize = 8.sp,
+                        fontSize = 11.sp,
                         color = CleanPrimary,
-                        fontWeight = FontWeight.Black,
+                        fontWeight = FontWeight.Bold,
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -251,7 +251,7 @@ internal fun ProfileStatsRow(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp),
-        horizontalArrangement = Arrangement.spacedBy(5.dp)
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         ProfileStatCard(
             value = totalHoursListened,

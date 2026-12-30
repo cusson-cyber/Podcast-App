@@ -1,4 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
+import { HandoffBanner } from './components/HandoffBanner';
 import { MiniPlayer } from './components/MiniPlayer';
 import { NavShell } from './components/NavShell';
 import { UpNextQueueSheet } from './components/PlayerSheets';
@@ -6,7 +7,6 @@ import { PlayerSurface } from './components/PlayerSurface';
 import { AppStateProvider, useAppState } from './services/appState';
 import { AudioEngineProvider, useAudioEngine } from './services/audioEngine';
 import { getChannelProfileKey } from './services/ratingService';
-import { formatDurationMs } from './services/rssAndProxy';
 import { isEpisodeFromSubscribedChannel } from './services/subscriptionMatch';
 import type { AppScreen, PodcastEpisode } from './types/models';
 
@@ -77,7 +77,7 @@ function LydraShell({
 }) {
   const { state, toast, handoffCandidate, dismissHandoff, mergeEpisodes, recordProgress, flushSync } =
     useAppState();
-  const { currentItem, playEpisode } = useAudioEngine();
+  const { currentItem, isPlaying, playEpisode } = useAudioEngine();
   const [screen, setScreen] = useState<AppScreen>({ name: 'tab', tab: 'podcasts' });
   const [showFullPlayer, setShowFullPlayer] = useState(false);
   const [showQueueSheet, setShowQueueSheet] = useState(false);
@@ -96,10 +96,18 @@ function LydraShell({
   const openEpisode = (episode: PodcastEpisode) => setScreen({ name: 'episode_detail', episode });
   const goBackToPodcasts = () => setScreen({ name: 'tab', tab: 'podcasts' });
 
-  const handoffEpisode = handoffCandidate
-    ? state.episodes.find((e) => e.id === handoffCandidate.episodeId) ??
-      handoffCandidate.snapshotEpisode
-    : undefined;
+  const isPlayingSameHandoffEpisode = Boolean(
+    handoffCandidate &&
+      isPlaying &&
+      currentItem?.kind === 'episode' &&
+      currentItem.episode.id === handoffCandidate.episodeId
+  );
+
+  const handoffEpisode =
+    handoffCandidate && !isPlayingSameHandoffEpisode
+      ? state.episodes.find((e) => e.id === handoffCandidate.episodeId) ??
+        handoffCandidate.snapshotEpisode
+      : undefined;
 
   const detailMode =
     screen.name === 'episode_detail' ||
@@ -135,45 +143,18 @@ function LydraShell({
         }
       >
         {handoffCandidate && handoffEpisode && (
-          <div
-            className="card"
-            style={{
-              borderColor: 'var(--primary)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: 10,
-              marginBottom: 14,
-              flexWrap: 'wrap',
+          <HandoffBanner
+            candidate={handoffCandidate}
+            episode={handoffEpisode}
+            onResume={() => {
+              mergeEpisodes([handoffEpisode]);
+              recordProgress(handoffEpisode.id, handoffCandidate.positionMs, handoffEpisode);
+              playEpisode(handoffEpisode, handoffCandidate.positionMs);
+              dismissHandoff();
+              flushSync(handoffEpisode, handoffCandidate.positionMs);
             }}
-          >
-            <div style={{ minWidth: 0, flex: 1 }}>
-              <div style={{ fontSize: 11, fontWeight: 800, color: 'var(--primary)' }}>
-                CONTINUAR DE {handoffCandidate.deviceName.toUpperCase()}
-              </div>
-              <div style={{ fontSize: 13, fontWeight: 700 }} className="truncate-1">
-                {handoffEpisode.title} ({formatDurationMs(handoffCandidate.positionMs)})
-              </div>
-            </div>
-            <div style={{ display: 'flex', gap: 6 }}>
-              <button
-                type="button"
-                className="btn-primary"
-                onClick={() => {
-                  mergeEpisodes([handoffEpisode]);
-                  recordProgress(handoffEpisode.id, handoffCandidate.positionMs, handoffEpisode);
-                  playEpisode(handoffEpisode, handoffCandidate.positionMs);
-                  dismissHandoff();
-                  flushSync(handoffEpisode, handoffCandidate.positionMs);
-                }}
-              >
-                Retomar
-              </button>
-              <button type="button" className="btn-secondary" onClick={dismissHandoff}>
-                Fechar
-              </button>
-            </div>
-          </div>
+            onDismiss={dismissHandoff}
+          />
         )}
 
         <Suspense fallback={<div className="card" style={{ textAlign: 'center', padding: 24, fontSize: 13, color: 'var(--text-secondary)' }}>A carregar...</div>}>

@@ -65,7 +65,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginStart="8dp"
                     android:text="00:00"
-                    android:textColor="#F43E37"
+                    android:textColor="#FF2A2A"
                     android:textSize="11.5sp"
                     android:textStyle="bold" />
             </LinearLayout>
@@ -79,7 +79,7 @@
         android:layout_height="4dp"
         android:layout_marginTop="9dp"
         android:max="1000"
-        android:progressDrawable="@drawable/widget_progress_pocketcasts" />
+        android:progressDrawable="@drawable/widget_progress_lydra" />
 
     <!-- ESSENTIAL TRANSPORT CONTROLS -->
     <LinearLayout
@@ -97,7 +97,7 @@
             android:contentDescription="Favoritar episódio"
             android:padding="7dp"
             android:scaleType="fitCenter"
-            android:src="@drawable/ic_pc_heart_outline" />
+            android:src="@drawable/ic_player_heart_outline" />
 
         <LinearLayout
             android:layout_width="0dp"
@@ -114,7 +114,7 @@
                 android:contentDescription="Recuar 10 segundos"
                 android:padding="6dp"
                 android:scaleType="fitCenter"
-                android:src="@drawable/ic_pc_skip_back_10" />
+                android:src="@drawable/ic_player_skip_back_10" />
 
             <ImageButton
                 android:id="@+id/widget_btn_play_pause"
@@ -126,7 +126,7 @@
                 android:contentDescription="Reproduzir ou pausar"
                 android:padding="10dp"
                 android:scaleType="fitCenter"
-                android:src="@drawable/ic_pc_play" />
+                android:src="@drawable/ic_player_play" />
 
             <ImageButton
                 android:id="@+id/widget_btn_forward"
@@ -136,7 +136,7 @@
                 android:contentDescription="Avançar 30 segundos"
                 android:padding="6dp"
                 android:scaleType="fitCenter"
-                android:src="@drawable/ic_pc_skip_forward_30" />
+                android:src="@drawable/ic_player_skip_forward_30" />
         </LinearLayout>
 
         <ImageButton
@@ -147,7 +147,7 @@
             android:contentDescription="Guardar offline"
             android:padding="7dp"
             android:scaleType="fitCenter"
-            android:src="@drawable/ic_pc_download_outline" />
+            android:src="@drawable/ic_player_download_outline" />
     </LinearLayout>
 
     <!-- ESSENTIAL UTILITY PILLS (No Share button) -->
@@ -244,7 +244,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="0 na fila"
-                android:textColor="#F43E37"
+                android:textColor="#FF2A2A"
                 android:textSize="10.5sp"
                 android:textStyle="bold" />
         </LinearLayout>
@@ -315,7 +315,7 @@
                 android:contentDescription="Reproduzir episódio"
                 android:padding="8dp"
                 android:scaleType="fitCenter"
-                android:src="@drawable/ic_pc_play" />
+                android:src="@drawable/ic_player_play" />
         </LinearLayout>
 
         <LinearLayout
@@ -374,7 +374,7 @@
                 android:contentDescription="Reproduzir episódio"
                 android:padding="8dp"
                 android:scaleType="fitCenter"
-                android:src="@drawable/ic_pc_play" />
+                android:src="@drawable/ic_player_play" />
         </LinearLayout>
 
         <LinearLayout
@@ -433,7 +433,7 @@
                 android:contentDescription="Reproduzir episódio"
                 android:padding="8dp"
                 android:scaleType="fitCenter"
-                android:src="@drawable/ic_pc_play" />
+                android:src="@drawable/ic_player_play" />
         </LinearLayout>
     </LinearLayout>
 </LinearLayout>

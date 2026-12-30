@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { X } from 'lucide-react';
+import { EyeOff, X } from 'lucide-react';
 import { LYDRA_CATEGORIES, LYDRA_COUNTRIES } from '../data/curatedData';
 import type { ForYouDurationFilter } from '../types/models';
 
@@ -16,6 +16,8 @@ interface ForYouFiltersModalProps {
     duration: ForYouDurationFilter
   ) => void;
   onForceExternalSearch: () => void;
+  mutedCount?: number;
+  onOpenMutedShows?: () => void;
   onClose: () => void;
 }
 
@@ -36,6 +38,8 @@ export function ForYouFiltersModal({
   isUsingExternal,
   onApply,
   onForceExternalSearch,
+  mutedCount = 0,
+  onOpenMutedShows,
   onClose,
 }: ForYouFiltersModalProps) {
   const [draftCountry, setDraftCountry] = useState(country);
@@ -164,6 +168,31 @@ export function ForYouFiltersModal({
               Pesquisar episódios nos diretórios globais Apple Podcasts para estes filtros.
             </span>
           </button>
+
+          {onOpenMutedShows && (
+            <button
+              type="button"
+              className="btn-secondary"
+              style={{
+                width: '100%',
+                minHeight: 48,
+                justifyContent: 'space-between',
+                padding: '0 14px',
+                borderRadius: 14,
+              }}
+              onClick={() => {
+                onClose();
+                onOpenMutedShows();
+              }}
+              data-testid="foryou_muted_shows_btn"
+            >
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 10 }}>
+                <EyeOff size={18} color="var(--text-secondary)" aria-hidden="true" />
+                <span>{mutedCount > 0 ? `Canais ocultos (${mutedCount})` : 'Canais ocultos'}</span>
+              </span>
+              <span style={{ fontSize: 12, color: 'var(--primary)', fontWeight: 700 }}>Gerir</span>
+            </button>
+          )}
         </div>
 
         <div style={{ display: 'flex', gap: 10, marginTop: 18 }}>

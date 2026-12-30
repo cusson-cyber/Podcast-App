@@ -49,6 +49,8 @@ fun ProfileScreen(
 
     val loginError by viewModel.loginError.collectAsStateWithLifecycle()
     val isSigningIn by viewModel.isSigningIn.collectAsStateWithLifecycle()
+    val syncStatus by viewModel.syncStatus.collectAsStateWithLifecycle()
+    val lastSyncedAtMs by viewModel.lastSyncedAtMs.collectAsStateWithLifecycle()
     val streakDays by viewModel.streakDays.collectAsStateWithLifecycle()
     val topData by viewModel.topPodcastData.collectAsStateWithLifecycle()
     val weeklyStats by viewModel.weeklyStats.collectAsStateWithLifecycle()
@@ -107,7 +109,7 @@ fun ProfileScreen(
                 )
             }
 
-            item { Spacer(modifier = Modifier.height(8.dp)) }
+            item { Spacer(modifier = Modifier.height(12.dp)) }
 
             item {
                 Box(modifier = Modifier.padding(horizontal = 16.dp)) {
@@ -149,7 +151,7 @@ fun ProfileScreen(
                 )
             }
 
-            item { Spacer(modifier = Modifier.height(10.dp)) }
+            item { Spacer(modifier = Modifier.height(12.dp)) }
 
             if (state.user != null) {
                 lastEpisode?.let { ep ->
@@ -190,7 +192,8 @@ fun ProfileScreen(
                 item {
                     ProfileAccountDetailsCard(
                         email = state.user.email,
-                        isDark = isDark,
+                        syncStatus = syncStatus,
+                        lastSyncedAtMs = lastSyncedAtMs,
                         cardColor = cardColor,
                         borderColor = borderColor,
                         cardElevation = cardElevation,
@@ -207,17 +210,17 @@ fun ProfileScreen(
                     )
                 }
 
-                item { Spacer(modifier = Modifier.height(8.dp)) }
+                item { Spacer(modifier = Modifier.height(12.dp)) }
 
                 item {
                     ProfileVersionCard(
-                        isDark = isDark,
                         cardColor = cardColor,
+                        borderColor = borderColor,
                         cardElevation = cardElevation
                     )
                 }
 
-                item { Spacer(modifier = Modifier.height(8.dp)) }
+                item { Spacer(modifier = Modifier.height(12.dp)) }
 
                 item {
                     ProfileLogoutButton(onSignOut = { viewModel.signOut() })
@@ -225,8 +228,9 @@ fun ProfileScreen(
             } else {
                 item {
                     ProfileGuestSignInCard(
-                        isDark = isDark,
                         cardColor = cardColor,
+                        borderColor = borderColor,
+                        cardElevation = cardElevation,
                         isSigningIn = isSigningIn,
                         onSignInClick = { viewModel.signIn(context) }
                     )

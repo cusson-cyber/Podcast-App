@@ -10,15 +10,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.ui.theme.CleanPrimary
+import com.example.ui.theme.CleanTextPrimary
 
 @Composable
 fun ProfileStatCard(
     value: String,
     label: String,
-    isDark: Boolean,
+    @Suppress("UNUSED_PARAMETER") isDark: Boolean,
     surfaceColor: Color,
     borderColor: Color,
     elevation: androidx.compose.ui.unit.Dp,
@@ -26,28 +28,32 @@ fun ProfileStatCard(
 ) {
     Surface(
         modifier = modifier,
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(14.dp),
         color = surfaceColor,
         border = BorderStroke(0.5.dp, borderColor),
         shadowElevation = elevation
     ) {
         Column(
-            modifier = Modifier.padding(8.dp),
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 12.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
             Text(
                 text = value,
-                fontSize = 15.sp,
-                fontWeight = FontWeight.Medium,
-                color = if (isDark) Color.White else Color(0xFF1A0A06)
+                fontSize = 16.sp,
+                fontWeight = FontWeight.Bold,
+                color = CleanTextPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
             Text(
                 text = label,
-                fontSize = 8.sp,
+                fontSize = 11.sp,
                 color = CleanPrimary,
-                fontWeight = FontWeight.Medium,
-                modifier = Modifier.padding(top = 1.dp)
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(top = 3.dp)
             )
         }
     }

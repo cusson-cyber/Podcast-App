@@ -70,7 +70,7 @@ internal val DefaultBottomNavTabs = listOf(
 /**
  * Responsive bottom navigation bar:
  * - On phones (`< 600.dp`): preserves the compact M3 bar with icon-only tabs above system insets.
- * - On large portrait screens (`>= 600.dp` / > 7" tablets): uses a Pocket Casts-style centered
+ * - On large portrait screens (`>= 600.dp` / > 7" tablets): uses a centered
  *   row (`widthIn(max = 640.dp)`) inside a full-width surface with scaled icons, single-line
  *   labels, subtle top divider, and generous touch targets.
  */

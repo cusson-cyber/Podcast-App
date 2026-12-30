@@ -9,6 +9,7 @@ import com.example.data.database.Bookmark
 import com.example.data.database.BookmarkHelper
 import com.example.data.database.LiveRoom
 import com.example.data.repository.CloudSyncRepository
+import com.example.data.repository.CloudSyncStatus
 import com.example.core.auth.AuthManager
 import com.example.core.player.PlaybackManager
 import kotlinx.coroutines.flow.*
@@ -48,6 +49,9 @@ class ProfileViewModel(
 ) : ViewModel() {
     val streakDays: StateFlow<Int> = userPrefs.streakDaysFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
+
+    val syncStatus: StateFlow<CloudSyncStatus> = cloudSyncRepository.syncStatus
+    val lastSyncedAtMs: StateFlow<Long?> = cloudSyncRepository.lastSyncedAtMs
 
     private val historyFlow = db.episodeDao().getHistoryEpisodes()
         .shareIn(viewModelScope, SharingStarted.WhileSubscribed(5000), replay = 1)
@@ -268,7 +272,7 @@ class ProfileViewModel(
             val ok = try {
                 cloudSyncRepository.uploadBackup()
                 cloudSyncRepository.downloadBackup()
-                true
+                cloudSyncRepository.syncStatus.value == CloudSyncStatus.SYNCED
             } catch (e: Exception) {
                 android.util.Log.e("ProfileViewModel", "Manual sync failed", e)
                 false

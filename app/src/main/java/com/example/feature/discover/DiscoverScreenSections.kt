@@ -27,6 +27,7 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.RssFeed
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
@@ -74,7 +75,9 @@ internal fun DiscoverTopBar(
     onQueryChange: (String) -> Unit,
     onSearchFocusChanged: (Boolean) -> Unit,
     onSubmitQuery: () -> Unit,
-    onPasteRssClick: () -> Unit
+    onPasteRssClick: () -> Unit,
+    mutedCount: Int = 0,
+    onOpenMutedShows: () -> Unit = {}
 ) {
     Column(modifier = Modifier.fillMaxWidth().statusBarsPadding()) {
         Column(
@@ -190,6 +193,25 @@ internal fun DiscoverTopBar(
                                 modifier = Modifier
                                     .heightIn(min = 48.dp)
                                     .testTag("discover_refresh_button")
+                            )
+                            DropdownMenuItem(
+                                text = {
+                                    Text(if (mutedCount > 0) "Canais ocultos ($mutedCount)" else "Canais ocultos")
+                                },
+                                leadingIcon = {
+                                    Icon(
+                                        Icons.Default.VisibilityOff,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                },
+                                onClick = {
+                                    menuExpanded = false
+                                    onOpenMutedShows()
+                                },
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .testTag("discover_muted_shows_button")
                             )
                         }
                     }

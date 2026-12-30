@@ -196,7 +196,16 @@ internal fun ForYouPortraitLayout(
                     playbackProgress = 0f,
                     onNavigateToPodcast = onNavigateToPodcast,
                     haptic = haptic,
-                    onDislike = { showId, category -> viewModel.dislikeShow(showId, category) },
+                    onDislike = { showId, category ->
+                        val matched = filteredRecommendations.firstOrNull { it.author == showId } ?: currentRec
+                        com.example.feature.discover.MutedShowsStore.mute(
+                            context = context,
+                            name = matched?.author?.ifBlank { showId } ?: showId,
+                            feedUrl = matched?.feedUrl.orEmpty(),
+                            artworkUrl = matched?.imageUrl.orEmpty()
+                        )
+                        viewModel.dislikeShow(showId, category)
+                    },
                     onToggleLike = { viewModel.toggleLikeRecommendation(it) },
                     likedEpisodeIds = likedEpisodeIds,
                     onShowDescription = onShowDescription,
@@ -395,7 +404,16 @@ internal fun ForYouLandscapeLayout(
                     playbackProgress = 0f,
                     onNavigateToPodcast = onNavigateToPodcast,
                     haptic = haptic,
-                    onDislike = { showId, category -> viewModel.dislikeShow(showId, category) },
+                    onDislike = { showId, category ->
+                        val matched = filteredRecommendations.firstOrNull { it.author == showId } ?: currentRec
+                        com.example.feature.discover.MutedShowsStore.mute(
+                            context = context,
+                            name = matched?.author?.ifBlank { showId } ?: showId,
+                            feedUrl = matched?.feedUrl.orEmpty(),
+                            artworkUrl = matched?.imageUrl.orEmpty()
+                        )
+                        viewModel.dislikeShow(showId, category)
+                    },
                     onToggleLike = { viewModel.toggleLikeRecommendation(it) },
                     likedEpisodeIds = likedEpisodeIds,
                     onShowDescription = onShowDescription,

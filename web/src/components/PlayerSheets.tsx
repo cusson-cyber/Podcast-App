@@ -4,6 +4,8 @@ import {
   ArrowUp,
   BookmarkPlus,
   GripVertical,
+  History,
+  ListMusic,
   Pause,
   Play,
   RotateCcw,
@@ -12,7 +14,9 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
+import { PodcastArtwork } from './PodcastArtwork';
 import { useAppState } from '../services/appState';
+import { MAX_HISTORY_ITEMS } from '../services/appStateHelpers';
 import { useAudioEngine } from '../services/audioEngine';
 import type { PodcastEpisode } from '../types/models';
 
@@ -20,70 +24,145 @@ export function UpNextQueueSheet({ onClose }: { onClose: () => void }) {
   const { state, moveQueueItem, moveQueueItemTo, toggleQueue, clearQueue } = useAppState();
   const { playEpisode } = useAudioEngine();
   const [dragIndex, setDragIndex] = useState<number | null>(null);
+  const [tab, setTab] = useState<'up_next' | 'previous'>('up_next');
 
   const items = state.queue
     .map((id) => state.episodes.find((ep) => ep.id === id))
     .filter((ep): ep is PodcastEpisode => Boolean(ep));
 
+  const previousItems = Array.from(new Set(state.historyEpisodeIds))
+    .slice(0, MAX_HISTORY_ITEMS)
+    .map((id) => state.episodes.find((ep) => ep.id === id))
+    .filter((ep): ep is PodcastEpisode => Boolean(ep));
+
   return (
-    <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal-sheet" role="dialog" aria-modal="true" aria-label="Fila de reprodução" onClick={(e) => e.stopPropagation()}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
-          <h2 className="section-title">A Seguir ({items.length})</h2>
-          <div style={{ display: 'flex', gap: 4 }}>
-            {items.length > 0 && (
+    <div className="queue-panel-backdrop" onClick={onClose}>
+      <div
+        className="queue-panel-sheet"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Lista de Reprodução"
+        data-testid="up_next_queue_sheet"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="queue-panel-handle" aria-hidden="true" />
+        <div className="queue-panel-header">
+          <h2 className="section-title" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <ListMusic size={20} color="var(--primary)" /> Lista de Reprodução
+          </h2>
+          <div style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
+            {tab === 'up_next' && items.length > 0 && (
               <button type="button" className="btn-secondary" onClick={clearQueue}>
                 Limpar
               </button>
             )}
-            <button type="button" className="touch-target" onClick={onClose} aria-label="Fechar">
+            <button type="button" className="touch-target" onClick={onClose} aria-label="Fechar lista de reprodução">
               <X size={20} />
             </button>
           </div>
         </div>
-        {items.length === 0 ? (
-          <p style={{ color: 'var(--text-secondary)', fontSize: 13 }}>A fila está vazia.</p>
-        ) : (
-          <div style={{ display: 'grid', gap: 8 }}>
-            {items.map((ep, idx) => (
-              <div
+        <div className="queue-panel-tabs" role="tablist" aria-label="Secções da lista de reprodução">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === 'up_next'}
+            className={`chip queue-panel-tab${tab === 'up_next' ? ' selected' : ''}`}
+            data-testid="queue_tab_up_next"
+            onClick={() => setTab('up_next')}
+          >
+            <ListMusic size={15} /> A Seguir ({items.length})
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === 'previous'}
+            className={`chip queue-panel-tab${tab === 'previous' ? ' selected' : ''}`}
+            data-testid="queue_tab_previous"
+            onClick={() => setTab('previous')}
+          >
+            <History size={15} /> Anterior ({previousItems.length})
+          </button>
+        </div>
+        <div className="queue-panel-body">
+          {tab === 'up_next' ? (
+            items.length === 0 ? (
+              <p style={{ color: 'var(--text-secondary)', fontSize: 13, textAlign: 'center', margin: '24px 0' }}>
+                A lista está vazia.
+              </p>
+            ) : (
+              items.map((ep, idx) => (
+                <div
+                  key={ep.id}
+                  draggable
+                  onDragStart={() => setDragIndex(idx)}
+                  onDragOver={(e) => e.preventDefault()}
+                  onDrop={() => {
+                    if (dragIndex !== null) moveQueueItemTo(dragIndex, idx);
+                    setDragIndex(null);
+                  }}
+                  className="card"
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 8,
+                    padding: 10,
+                    opacity: dragIndex === idx ? 0.55 : 1,
+                  }}
+                >
+                  <GripVertical size={17} color="var(--text-secondary)" />
+                  <div style={{ flex: 1, minWidth: 0, cursor: 'pointer' }} onClick={() => { playEpisode(ep, state.episodeProgress[ep.id] ?? 0); onClose(); }}>
+                    <div style={{ fontSize: 13, fontWeight: 700 }} className="truncate-1">{ep.title}</div>
+                    <div style={{ fontSize: 11, color: 'var(--text-secondary)' }} className="truncate-1">
+                      {ep.creatorName} · {ep.fullDuration}
+                    </div>
+                  </div>
+                  <button type="button" className="touch-target" onClick={() => moveQueueItem(idx, -1)} disabled={idx === 0} aria-label="Subir na fila">
+                    <ArrowUp size={16} />
+                  </button>
+                  <button type="button" className="touch-target" onClick={() => moveQueueItem(idx, 1)} disabled={idx === items.length - 1} aria-label="Descer na fila">
+                    <ArrowDown size={16} />
+                  </button>
+                  <button type="button" className="touch-target" onClick={() => toggleQueue(ep.id)} aria-label="Remover da fila">
+                    <Trash2 size={16} />
+                  </button>
+                </div>
+              ))
+            )
+          ) : previousItems.length === 0 ? (
+            <p style={{ color: 'var(--text-secondary)', fontSize: 13, textAlign: 'center', margin: '24px 0' }}>
+              Ainda não existem episódios anteriores.
+            </p>
+          ) : (
+            previousItems.map((ep) => (
+              <button
                 key={ep.id}
-                draggable
-                onDragStart={() => setDragIndex(idx)}
-                onDragOver={(e) => e.preventDefault()}
-                onDrop={() => {
-                  if (dragIndex !== null) moveQueueItemTo(dragIndex, idx);
-                  setDragIndex(null);
-                }}
+                type="button"
                 className="card"
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: 8,
-                  padding: 10,
-                  opacity: dragIndex === idx ? 0.55 : 1,
+                onClick={() => {
+                  playEpisode(ep, state.episodeProgress[ep.id] ?? 0);
+                  onClose();
                 }}
+                style={{ display: 'flex', alignItems: 'center', gap: 10, padding: 10, width: '100%', textAlign: 'left', cursor: 'pointer' }}
               >
-                <GripVertical size={17} color="var(--text-secondary)" />
-                <div style={{ flex: 1, minWidth: 0, cursor: 'pointer' }} onClick={() => playEpisode(ep, state.episodeProgress[ep.id] ?? 0)}>
+                <PodcastArtwork
+                  src={ep.creatorAvatar}
+                  alt={ep.title}
+                  title={ep.creatorName}
+                  author={ep.creatorName}
+                  feedUrl={ep.feedUrl}
+                  style={{ width: 42, height: 42, borderRadius: 10, objectFit: 'cover', flexShrink: 0 }}
+                />
+                <div style={{ flex: 1, minWidth: 0 }}>
                   <div style={{ fontSize: 13, fontWeight: 700 }} className="truncate-1">{ep.title}</div>
                   <div style={{ fontSize: 11, color: 'var(--text-secondary)' }} className="truncate-1">
                     {ep.creatorName} · {ep.fullDuration}
                   </div>
                 </div>
-                <button type="button" className="touch-target" onClick={() => moveQueueItem(idx, -1)} disabled={idx === 0} aria-label="Subir na fila">
-                  <ArrowUp size={16} />
-                </button>
-                <button type="button" className="touch-target" onClick={() => moveQueueItem(idx, 1)} disabled={idx === items.length - 1} aria-label="Descer na fila">
-                  <ArrowDown size={16} />
-                </button>
-                <button type="button" className="touch-target" onClick={() => toggleQueue(ep.id)} aria-label="Remover da fila">
-                  <Trash2 size={16} />
-                </button>
-              </div>
-            ))}
-          </div>
-        )}
+                <Play size={16} color="var(--primary)" style={{ flexShrink: 0 }} />
+              </button>
+            ))
+          )}
+        </div>
       </div>
     </div>
   );

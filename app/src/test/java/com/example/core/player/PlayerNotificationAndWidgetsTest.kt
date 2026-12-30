@@ -14,9 +14,9 @@ import android.widget.TextView
 import androidx.test.core.app.ApplicationProvider
 import com.example.R
 import com.example.data.database.PodcastEpisode
-import com.example.widget.PocketCastsWidgetHelper
 import com.example.widget.PodcastLargeWidgetProvider
 import com.example.widget.PodcastMiniWidgetProvider
+import com.example.widget.PodcastWidgetHelper
 import com.example.widget.PodcastWidgetProvider
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -31,7 +31,7 @@ import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
-class PocketCastsNotificationAndWidgetsTest {
+class PlayerNotificationAndWidgetsTest {
 
     private lateinit var app: Application
 
@@ -84,7 +84,7 @@ class PocketCastsNotificationAndWidgetsTest {
     )
 
     @Test
-    fun `notification uses Pocket Casts vector small icon and 5 transport actions`() {
+    fun `notification uses Lydra vector small icon and 5 transport actions`() {
         val ep = episode("n1", title = "Arquitetura Compose", creator = "Android Cast", liked = true)
         PlaybackManager.restoreSessionIfIdle(app, ep, positionMs = 300_000L)
         PlaybackManager.setPlaybackSpeed(1.25f)
@@ -107,15 +107,15 @@ class PocketCastsNotificationAndWidgetsTest {
         assertNotNull(actions)
         assertEquals(5, actions!!.size)
         assertEquals("-10s", actions[0].title.toString())
-        assertEquals(R.drawable.ic_pc_skip_back_10, actions[0].getIcon()!!.resId)
+        assertEquals(R.drawable.ic_player_skip_back_10, actions[0].getIcon()!!.resId)
         assertEquals("Reproduzir", actions[1].title.toString())
-        assertEquals(R.drawable.ic_pc_play, actions[1].getIcon()!!.resId)
+        assertEquals(R.drawable.ic_player_play, actions[1].getIcon()!!.resId)
         assertEquals("+30s", actions[2].title.toString())
-        assertEquals(R.drawable.ic_pc_skip_forward_30, actions[2].getIcon()!!.resId)
+        assertEquals(R.drawable.ic_player_skip_forward_30, actions[2].getIcon()!!.resId)
         assertEquals("Remover favorito", actions[3].title.toString())
-        assertEquals(R.drawable.ic_pc_heart_filled, actions[3].getIcon()!!.resId)
+        assertEquals(R.drawable.ic_player_heart_filled, actions[3].getIcon()!!.resId)
         assertEquals("Fechar", actions[4].title.toString())
-        assertEquals(R.drawable.ic_pc_close, actions[4].getIcon()!!.resId)
+        assertEquals(R.drawable.ic_player_close, actions[4].getIcon()!!.resId)
     }
 
     @Test
@@ -162,7 +162,7 @@ class PocketCastsNotificationAndWidgetsTest {
     }
 
     @Test
-    fun `mini, medium, and large widgets render Pocket Casts metadata and queue rows`() {
+    fun `mini, medium, and large widgets render Lydra metadata and queue rows`() {
         val active = episode("w1", title = "Episódio Principal", creator = "Podcast Central", liked = true, saved = true)
         val q1 = episode("q1", title = "Próximo 1", creator = "Canal A", durationMs = 1_200_000L)
         val q2 = episode("q2", title = "Próximo 2", creator = "Canal B", durationMs = 2_400_000L)
@@ -231,7 +231,7 @@ class PocketCastsNotificationAndWidgetsTest {
         val src = Bitmap.createBitmap(120, 80, Bitmap.Config.ARGB_8888).apply {
             eraseColor(Color.BLUE)
         }
-        val rounded = PocketCastsWidgetHelper.createRoundedSquareBitmap(src, 96, 16f)
+        val rounded = PodcastWidgetHelper.createRoundedSquareBitmap(src, 96, 16f)
         assertNotNull(rounded)
         assertEquals(96, rounded!!.width)
         assertEquals(96, rounded.height)
@@ -282,7 +282,7 @@ class PocketCastsNotificationAndWidgetsTest {
             assertEquals(null, notifManager.getNotificationChannel("podcast_playback_channel_v3"))
         }
 
-        val buttons = service.buildPocketCastsCustomButtons()
+        val buttons = service.buildPlayerCustomButtons()
         assertEquals(listOf("-10s", "+30s", "Favoritar", "1.0×"), buttons.map { it.displayName.toString() })
 
         val session = service.onGetSession(

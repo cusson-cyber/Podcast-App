@@ -21,6 +21,7 @@ import type {
 import {
   clearGuestLocalState,
   loadInitialState,
+  MAX_HISTORY_ITEMS,
   type LocalPersistedState,
 } from './appStateHelpers';
 import type { AppStateContextValue } from './appStateTypes';
@@ -330,7 +331,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
           historyEpisodeIds: [
             episodeId,
             ...prev.historyEpisodeIds.filter((id) => id !== episodeId),
-          ].slice(0, 60),
+          ].slice(0, MAX_HISTORY_ITEMS),
           activeEpisodeId: episodeId,
           activePlaybackPositionMs: pos,
           activeEpisodeSnapshot: snap,

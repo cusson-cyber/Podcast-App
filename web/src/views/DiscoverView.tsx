@@ -6,6 +6,7 @@ import {
 import { DiscoverSectionsBody } from '../components/DiscoverSectionsBody';
 import { DiscoverTodosMenu } from '../components/DiscoverTodosMenu';
 import { DiscoverTopBar } from '../components/DiscoverTopBar';
+import { MutedShowUndoBar, MutedShowsModal } from '../components/MutedShowsModal';
 import { useAppState } from '../services/appState';
 import { useAudioEngine } from '../services/audioEngine';
 import { cacheRecoveredArtwork } from '../services/artworkRecoveryService';
@@ -35,6 +36,13 @@ import {
   type SheetCatalog,
 } from '../services/lydraSheetService';
 import { fetchAndParseRss, isSafeHttpUrl } from '../services/rssAndProxy';
+import {
+  dismissMutedUndo,
+  isShowMuted,
+  unmuteAllShows,
+  unmuteShow,
+  useMutedShows,
+} from '../services/mutedShowsStore';
 import { isChannelSubscribed } from '../services/subscriptionMatch';
 import {
   loadUserBackup,
@@ -78,6 +86,8 @@ export function DiscoverView({ onOpenChannel }: DiscoverViewProps) {
   const [rssSearchError, setRssSearchError] = useState('');
   const [previewingId, setPreviewingId] = useState<string | null>(null);
   const [showRssModal, setShowRssModal] = useState(false);
+  const [showMutedModal, setShowMutedModal] = useState(false);
+  const { mutedShows, lastMutedEvent } = useMutedShows();
 
   const persistCategoryPrefs = (mode: DiscoveryCategoryMode, keys: string[]) => {
     const cleanKeys = normalizeCategoryKeys(keys);
@@ -209,11 +219,12 @@ export function DiscoverView({ onOpenChannel }: DiscoverViewProps) {
     if (q.length < 2 || isSafeHttpUrl(q)) return [];
     return catalog.allChannels.filter(
       (ch) =>
-        ch.title.toLowerCase().includes(q) ||
-        ch.author.toLowerCase().includes(q) ||
-        ch.category.toLowerCase().includes(q)
+        !isShowMuted(ch.feedUrl, ch.title, mutedShows) &&
+        (ch.title.toLowerCase().includes(q) ||
+          ch.author.toLowerCase().includes(q) ||
+          ch.category.toLowerCase().includes(q))
     );
-  }, [catalog.allChannels, query]);
+  }, [catalog.allChannels, mutedShows, query]);
 
   const handlePasteRssClick = async () => {
     try {
@@ -270,16 +281,17 @@ export function DiscoverView({ onOpenChannel }: DiscoverViewProps) {
   };
 
   const applyCategoryFilter = (list: PodcastChannel[]): PodcastChannel[] => {
+    const visible = mutedShows.length === 0 ? list : list.filter((c) => !isShowMuted(c.feedUrl, c.title, mutedShows));
     if (categoryMode === 'multi' && selectedCategoryKeys.length > 0) {
-      return filterChannelsByCategoryKeys(list, selectedCategoryKeys, feedKeyMap);
+      return filterChannelsByCategoryKeys(visible, selectedCategoryKeys, feedKeyMap);
     }
     if (selectedCat !== 'Todos') {
       const targetKey = toCategoryKey(selectedCat);
-      return list.filter(
+      return visible.filter(
         (c) => toCategoryKey(c.category) === targetKey || c.category.toLowerCase().includes(selectedCat.toLowerCase())
       );
     }
-    return categoryMode === 'mixed' ? interleaveByCategory(list, feedKeyMap) : list;
+    return categoryMode === 'mixed' ? interleaveByCategory(visible, feedKeyMap) : visible;
   };
 
   const handleSelectSingleCategory = (cat: string) => {
@@ -300,7 +312,11 @@ export function DiscoverView({ onOpenChannel }: DiscoverViewProps) {
   const topChartsSection = applyCategoryFilter(catalog.topCharts);
   const expandedList = useMemo(
     () => interleaveByCategory(applyCategoryFilter(catalog.allChannels), feedKeyMap),
-    [catalog.allChannels, categoryMode, feedKeyMap, selectedCat, selectedCategoryKeys]
+    [catalog.allChannels, categoryMode, feedKeyMap, mutedShows, selectedCat, selectedCategoryKeys]
+  );
+  const visibleAppleResults = useMemo(
+    () => (mutedShows.length === 0 ? appleResults : appleResults.filter((c) => !isShowMuted(c.feedUrl, c.title, mutedShows))),
+    [appleResults, mutedShows]
   );
 
   const isQueryActive = query.trim().length > 0;
@@ -327,6 +343,8 @@ export function DiscoverView({ onOpenChannel }: DiscoverViewProps) {
         onRefresh={() => syncCuratedCatalog(selectedRegion, true)}
         onOpenRssModal={() => setShowRssModal(true)}
         onPasteRssClick={handlePasteRssClick}
+        mutedCount={mutedShows.length}
+        onOpenMutedShows={() => setShowMutedModal(true)}
       />
 
       {!isQueryActive && (
@@ -358,7 +376,7 @@ export function DiscoverView({ onOpenChannel }: DiscoverViewProps) {
         directRssChannel={directRssChannel}
         localMatches={localMatches}
         isAppleSearching={isAppleSearching}
-        appleResults={appleResults}
+        appleResults={visibleAppleResults}
         curadoriaSection={curadoriaSection}
         destaquesLocaisSection={destaquesLocaisSection}
         trendingSection={trendingSection}
@@ -409,6 +427,22 @@ export function DiscoverView({ onOpenChannel }: DiscoverViewProps) {
             toggleSubscribeChannel(parsed.channel);
             setShowRssModal(false);
           }}
+        />
+      )}
+
+      <MutedShowUndoBar
+        entry={lastMutedEvent}
+        onUndo={(entry) => unmuteShow(entry.key)}
+        onDismiss={dismissMutedUndo}
+        aboveBottomNav
+      />
+
+      {showMutedModal && (
+        <MutedShowsModal
+          mutedShows={mutedShows}
+          onUnmute={(entry) => unmuteShow(entry.key)}
+          onUnmuteAll={unmuteAllShows}
+          onClose={() => setShowMutedModal(false)}
         />
       )}
     </div>

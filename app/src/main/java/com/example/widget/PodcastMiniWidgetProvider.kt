@@ -31,14 +31,14 @@ class PodcastMiniWidgetProvider : AppWidgetProvider() {
         when (intent.action) {
             AppWidgetManager.ACTION_APPWIDGET_UPDATE -> {
                 if (PlaybackManager.activeEpisodeState.value == null) {
-                    PocketCastsWidgetHelper.hydrateAsyncAndRefresh(this, context)
+                    PodcastWidgetHelper.hydrateAsyncAndRefresh(this, context)
                 }
             }
             ACTION_WIDGET_PLAY_PAUSE -> {
                 val wasIdle = PlaybackManager.activeEpisodeState.value == null
-                PocketCastsWidgetHelper.handlePlayPauseOrOpen(context)
+                PodcastWidgetHelper.handlePlayPauseOrOpen(context)
                 triggerWidgetUpdate(context)
-                if (wasIdle) PocketCastsWidgetHelper.hydrateAsyncAndRefresh(this, context)
+                if (wasIdle) PodcastWidgetHelper.hydrateAsyncAndRefresh(this, context)
             }
             ACTION_WIDGET_FORWARD -> {
                 PlaybackWidgetHydrator.hydrateSyncIfNeeded(context)
@@ -76,7 +76,7 @@ class PodcastMiniWidgetProvider : AppWidgetProvider() {
             views.setTextViewText(R.id.widget_title, activeEp.title)
             val showName = podcastTitle?.takeIf { it.isNotBlank() } ?: activeEp.creatorName
             val totalMs = PlaybackManager.totalDurationMs.value.takeIf { it > 0L } ?: activeEp.fullDurationMs
-            val rem = PocketCastsWidgetHelper.formatRemainingTime(totalMs, PlaybackManager.currentPositionMs.value)
+            val rem = PodcastWidgetHelper.formatRemainingTime(totalMs, PlaybackManager.currentPositionMs.value)
             val subtitle = if (totalMs > 0L) "$showName • $rem" else showName
             views.setTextViewText(R.id.widget_subtitle, subtitle)
         } else {
@@ -86,7 +86,7 @@ class PodcastMiniWidgetProvider : AppWidgetProvider() {
 
         views.setProgressBar(R.id.widget_progress, 1000, (progress.coerceIn(0f, 1f) * 1000).toInt(), false)
 
-        PocketCastsWidgetHelper.bindArtwork(
+        PodcastWidgetHelper.bindArtwork(
             context = context,
             views = views,
             imageViewId = R.id.widget_artwork,
@@ -97,26 +97,26 @@ class PodcastMiniWidgetProvider : AppWidgetProvider() {
 
         views.setImageViewResource(
             R.id.widget_btn_play_pause,
-            PocketCastsWidgetHelper.resolvePlayPauseReplayIcon(isPlaying, isCompleted)
+            PodcastWidgetHelper.resolvePlayPauseReplayIcon(isPlaying, isCompleted)
         )
-        views.setImageViewResource(R.id.widget_btn_rewind, R.drawable.ic_pc_skip_back_10)
-        views.setImageViewResource(R.id.widget_btn_forward, R.drawable.ic_pc_skip_forward_30)
+        views.setImageViewResource(R.id.widget_btn_rewind, R.drawable.ic_player_skip_back_10)
+        views.setImageViewResource(R.id.widget_btn_forward, R.drawable.ic_player_skip_forward_30)
 
         views.setOnClickPendingIntent(
             R.id.widget_btn_play_pause,
-            PocketCastsWidgetHelper.broadcastPendingIntent(context, PodcastMiniWidgetProvider::class.java, ACTION_WIDGET_PLAY_PAUSE, 30)
+            PodcastWidgetHelper.broadcastPendingIntent(context, PodcastMiniWidgetProvider::class.java, ACTION_WIDGET_PLAY_PAUSE, 30)
         )
         views.setOnClickPendingIntent(
             R.id.widget_btn_forward,
-            PocketCastsWidgetHelper.broadcastPendingIntent(context, PodcastMiniWidgetProvider::class.java, ACTION_WIDGET_FORWARD, 31)
+            PodcastWidgetHelper.broadcastPendingIntent(context, PodcastMiniWidgetProvider::class.java, ACTION_WIDGET_FORWARD, 31)
         )
         views.setOnClickPendingIntent(
             R.id.widget_btn_rewind,
-            PocketCastsWidgetHelper.broadcastPendingIntent(context, PodcastMiniWidgetProvider::class.java, ACTION_WIDGET_REWIND, 32)
+            PodcastWidgetHelper.broadcastPendingIntent(context, PodcastMiniWidgetProvider::class.java, ACTION_WIDGET_REWIND, 32)
         )
         views.setOnClickPendingIntent(
             R.id.widget_container,
-            PocketCastsWidgetHelper.openAppPendingIntent(context, 33)
+            PodcastWidgetHelper.openAppPendingIntent(context, 33)
         )
 
         try {

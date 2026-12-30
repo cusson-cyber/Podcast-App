@@ -226,13 +226,13 @@ export function EpisodeDetailView({
         </div>
       </div>
 
-      {/* Pocket Casts-style Playback Control Rail */}
-      <div className="pc-rail" data-testid="pc_playback_rail">
-        <div className="pc-rail-divider" aria-hidden="true" />
-        <div className="pc-rail-center-wrap">
+      {/* Lydra Playback Control Rail */}
+      <div className="lydra-rail" data-testid="episode_playback_rail">
+        <div className="lydra-rail-divider" aria-hidden="true" />
+        <div className="lydra-rail-center-wrap">
           <button
             type="button"
-            className="pc-rail-play"
+            className="lydra-rail-play"
             onClick={handlePlayToggle}
             aria-label={isThisPlaying ? 'Pausar episódio' : 'Reproduzir episódio'}
             data-testid="detail_play_btn"
@@ -240,25 +240,25 @@ export function EpisodeDetailView({
             {isThisPlaying ? <Pause size={30} /> : <Play size={30} />}
           </button>
         </div>
-        <div className="pc-rail-actions">
+        <div className="lydra-rail-actions">
           <button
             type="button"
-            className={`pc-rail-action${inQueue ? ' active' : ''}`}
+            className={`lydra-rail-action${inQueue ? ' active' : ''}`}
             onClick={() => toggleQueue(episode.id)}
             data-testid="detail_queue_btn"
           >
-            <span className="pc-rail-icon-wrap">{inQueue ? <Check size={18} /> : <ListPlus size={18} />}</span>
+            <span className="lydra-rail-icon-wrap">{inQueue ? <Check size={18} /> : <ListPlus size={18} />}</span>
             <span>+ Fila</span>
           </button>
 
           <button
             type="button"
-            className={`pc-rail-action${isDownloaded ? ' active' : ''}`}
+            className={`lydra-rail-action${isDownloaded ? ' active' : ''}`}
             onClick={handleDownloadToggle}
             disabled={isDownloading}
             data-testid="detail_download_btn"
           >
-            <span className="pc-rail-icon-wrap">{isDownloaded ? <Check size={18} /> : <Download size={18} />}</span>
+            <span className="lydra-rail-icon-wrap">{isDownloaded ? <Check size={18} /> : <Download size={18} />}</span>
             <span>{isDownloading ? '...' : isDownloaded ? 'Offline' : 'Download'}</span>
           </button>
 
@@ -266,16 +266,16 @@ export function EpisodeDetailView({
 
           <button
             type="button"
-            className={`pc-rail-action${liked ? ' active' : ''}`}
+            className={`lydra-rail-action${liked ? ' active' : ''}`}
             onClick={() => toggleLike(episode.id)}
             data-testid="detail_like_btn"
           >
-            <span className="pc-rail-icon-wrap"><Heart size={18} fill={liked ? 'currentColor' : 'none'} /></span>
+            <span className="lydra-rail-icon-wrap"><Heart size={18} fill={liked ? 'currentColor' : 'none'} /></span>
             <span>Gosto</span>
           </button>
 
-          <button type="button" className="pc-rail-action" onClick={handleShare} data-testid="detail_share_btn">
-            <span className="pc-rail-icon-wrap"><Share2 size={18} /></span>
+          <button type="button" className="lydra-rail-action" onClick={handleShare} data-testid="detail_share_btn">
+            <span className="lydra-rail-icon-wrap"><Share2 size={18} /></span>
             <span>Partilhar</span>
           </button>
         </div>

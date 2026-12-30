@@ -73,7 +73,7 @@ class OpmlAndBookmarkTest {
         val malformed = """
             <opml version="1.0"><body>
             <outline text="Canal A" xmlUrl="https://feeds.example.com/a.xml">
-            <outline text="Canal B" xmlUrl="pcast://feeds.example.com/b.rss">
+            <outline text="Canal B" xmlUrl="feed://feeds.example.com/b.rss">
             </body></opml>
         """.trimIndent()
 

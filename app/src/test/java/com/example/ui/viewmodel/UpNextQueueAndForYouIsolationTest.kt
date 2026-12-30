@@ -137,6 +137,21 @@ class UpNextQueueAndForYouIsolationTest {
     }
 
     @Test
+    fun `pushPrevious enforces FIFO cap of 10 items and drops oldest entry`() {
+        assertEquals(10, UpNextQueueStateHelper.MAX_PREVIOUS_SIZE)
+        var previous = emptyList<com.example.data.database.PodcastEpisode>()
+        for (i in 1..12) {
+            previous = UpNextQueueStateHelper.pushPrevious(previous, episode("ep_$i"))
+        }
+        assertEquals(10, previous.size)
+        assertEquals(
+            (12 downTo 3).map { "ep_$it" },
+            previous.map { it.id }
+        )
+        assertFalse(previous.any { it.id == "ep_1" || it.id == "ep_2" })
+    }
+
+    @Test
     fun `playing previous episode keeps queue intact and preserves original interrupted return target`() {
         val epMain = episode("main")
         val prev1 = episode("prev1")

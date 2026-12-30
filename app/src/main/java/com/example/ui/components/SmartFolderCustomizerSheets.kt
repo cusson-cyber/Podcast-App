@@ -254,7 +254,7 @@ internal fun SmartFolderOptionsSheet(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text("Mostrar contagem por ouvir", color = CleanTextPrimary, fontWeight = FontWeight.SemiBold)
-                    Text("Estilo Pocket Casts no canto da capa", fontSize = 11.sp, color = CleanTextSecondary)
+                    Text("Badge numérico no canto da capa", fontSize = 11.sp, color = CleanTextSecondary)
                 }
                 Switch(checked = snapshot.customization.showUnplayedBadge, onCheckedChange = { onToggleBadge() })
             }

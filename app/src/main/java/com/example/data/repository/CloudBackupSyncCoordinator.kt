@@ -56,7 +56,7 @@ internal object CloudBackupSyncCoordinator {
         val prefs = UserPreferencesRepository(context)
         val likedIds = episodes.filter { it.isLiked }.map { it.id }
         val savedIds = prefs.savedEpisodeIdsFlow.first().toList()
-        val historyIds = prefs.historyEpisodeIdsFlow.first().toList()
+        val historyIds = prefs.historyEpisodeIdsFlow.first().distinct().take(com.example.core.player.UpNextQueueStateHelper.MAX_PREVIOUS_SIZE)
 
         val lastTab = prefs.getLastTab()
         val playbackState = prefs.getLastPlaybackState()
@@ -271,7 +271,7 @@ internal object CloudBackupSyncCoordinator {
 
             val allSubscribedUrls = restoreSubscribedChannels(db, backup)
             hydrateSubscribedFeeds(db, backup, allSubscribedUrls)
-            mergeUserProgressAndCollections(db, prefs, backup)
+            mergeUserProgressAndCollections(db, prefs, backup, remoteIsNewer = backup.lastUpdated > (localLastUpdated ?: 0L))
             TranscriptSyncPreferences.setAutoFollowEnabled(context, backup.autoFollowTranscript)
             TranscriptSyncPreferences.restoreCompactSummariesFromSync(db, backup.savedSmartSummaries)
             TriageBackupSyncHelper.restoreTriageAndRouting(db, backup)
@@ -388,7 +388,8 @@ internal object CloudBackupSyncCoordinator {
     private suspend fun mergeUserProgressAndCollections(
         db: AppDatabase,
         prefs: UserPreferencesRepository,
-        backup: PodcastBackup
+        backup: PodcastBackup,
+        remoteIsNewer: Boolean
     ) {
         val localLikedIds = db.episodeDao().getLikedEpisodes().first().map { it.id }.toSet()
         val mergedLikedIds = localLikedIds + backup.likedEpisodeIds.toSet()
@@ -407,8 +408,9 @@ internal object CloudBackupSyncCoordinator {
         val localCompleted = prefs.completedEpisodeIdsFlow.first()
         (localCompleted + backup.completedEpisodeIds.toSet()).forEach { prefs.markEpisodeCompleted(it) }
 
-        val localHistory = prefs.historyEpisodeIdsFlow.first().toSet()
-        prefs.updateHistory((localHistory + backup.historyEpisodeIds.toSet()).toList())
+        val localHistory = prefs.historyEpisodeIdsFlow.first()
+        val orderedHistory = (if (remoteIsNewer) backup.historyEpisodeIds + localHistory else localHistory + backup.historyEpisodeIds).distinct().take(com.example.core.player.UpNextQueueStateHelper.MAX_PREVIOUS_SIZE)
+        prefs.updateHistory(orderedHistory)
 
         prefs.updateFollowedCreators(prefs.followedCreatorIdsFlow.first() + backup.followedCreatorIds.toSet())
         prefs.updateLikedShows(prefs.likedShowIdsFlow.first() + backup.likedShowIds.toSet())

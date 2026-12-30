@@ -308,15 +308,15 @@
   background: var(--surface-elevated);
 }
 
-/* Pocket Casts-Style Episode Detail Playback Control Rail */
-.pc-rail {
+/* Lydra Episode Detail Playback Control Rail */
+.lydra-rail {
   position: relative;
   width: 100%;
   padding-top: 8px;
   margin: 12px 0 20px;
 }
 
-.pc-rail-divider {
+.lydra-rail-divider {
   position: absolute;
   top: 42px;
   left: 0;
@@ -326,7 +326,7 @@
   z-index: 1;
 }
 
-.pc-rail-center-wrap {
+.lydra-rail-center-wrap {
   position: relative;
   z-index: 2;
   width: 82px;
@@ -338,7 +338,7 @@
   justify-content: center;
 }
 
-.pc-rail-play {
+.lydra-rail-play {
   width: 68px;
   height: 68px;
   border-radius: var(--radius-full);
@@ -350,7 +350,7 @@
   border: 1px solid color-mix(in srgb, #ffffff 18%, transparent);
 }
 
-.pc-rail-actions {
+.lydra-rail-actions {
   display: grid;
   grid-template-columns: 1fr 1fr 82px 1fr 1fr;
   align-items: start;
@@ -359,7 +359,7 @@
   z-index: 2;
 }
 
-.pc-rail-action {
+.lydra-rail-action {
   min-width: 48px;
   min-height: 58px;
   display: flex;
@@ -372,11 +372,11 @@
   font-weight: 600;
 }
 
-.pc-rail-action.active {
+.lydra-rail-action.active {
   color: var(--primary);
 }
 
-.pc-rail-icon-wrap {
+.lydra-rail-icon-wrap {
   width: 40px;
   height: 40px;
   border-radius: var(--radius-full);
@@ -387,7 +387,7 @@
   justify-content: center;
 }
 
-.pc-rail-action.active .pc-rail-icon-wrap {
+.lydra-rail-action.active .lydra-rail-icon-wrap {
   background: var(--secondary);
   border-color: var(--primary);
 }

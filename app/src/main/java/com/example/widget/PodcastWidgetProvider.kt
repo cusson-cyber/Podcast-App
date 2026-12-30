@@ -34,14 +34,14 @@ class PodcastWidgetProvider : AppWidgetProvider() {
         when (intent.action) {
             AppWidgetManager.ACTION_APPWIDGET_UPDATE -> {
                 if (PlaybackManager.activeEpisodeState.value == null) {
-                    PocketCastsWidgetHelper.hydrateAsyncAndRefresh(this, context)
+                    PodcastWidgetHelper.hydrateAsyncAndRefresh(this, context)
                 }
             }
             ACTION_WIDGET_PLAY_PAUSE -> {
                 val wasIdle = PlaybackManager.activeEpisodeState.value == null
-                PocketCastsWidgetHelper.handlePlayPauseOrOpen(context)
+                PodcastWidgetHelper.handlePlayPauseOrOpen(context)
                 triggerWidgetUpdate(context)
-                if (wasIdle) PocketCastsWidgetHelper.hydrateAsyncAndRefresh(this, context)
+                if (wasIdle) PodcastWidgetHelper.hydrateAsyncAndRefresh(this, context)
             }
             ACTION_WIDGET_FORWARD -> {
                 PlaybackWidgetHydrator.hydrateSyncIfNeeded(context)
@@ -94,7 +94,7 @@ class PodcastWidgetProvider : AppWidgetProvider() {
         if (activeEp != null) {
             val showName = podcastTitle?.takeIf { it.isNotBlank() } ?: activeEp.creatorName
             val totalMs = PlaybackManager.totalDurationMs.value.takeIf { it > 0L } ?: activeEp.fullDurationMs
-            val rem = PocketCastsWidgetHelper.formatRemainingTime(totalMs, PlaybackManager.currentPositionMs.value)
+            val rem = PodcastWidgetHelper.formatRemainingTime(totalMs, PlaybackManager.currentPositionMs.value)
             val meta = if (activeEp.creatorName.isNotBlank() && !showName.equals(activeEp.creatorName, ignoreCase = true)) {
                 "$showName • ${activeEp.creatorName}"
             } else {
@@ -110,17 +110,17 @@ class PodcastWidgetProvider : AppWidgetProvider() {
         }
 
         val isSpeedBoosted = speed != 1.0f
-        views.setTextViewText(R.id.widget_chip_speed, PocketCastsWidgetHelper.formatSpeedLabel(speed))
+        views.setTextViewText(R.id.widget_chip_speed, PodcastWidgetHelper.formatSpeedLabel(speed))
         views.setTextColor(
             R.id.widget_chip_speed,
-            if (isSpeedBoosted) 0xFFF43E37.toInt() else 0xFFE5E7EB.toInt()
+            if (isSpeedBoosted) 0xFFFF2A2A.toInt() else 0xFFE5E7EB.toInt()
         )
         views.setImageViewResource(
             R.id.widget_chip_speed_bg,
             if (isSpeedBoosted) R.drawable.widget_chip_active_bg else R.drawable.widget_chip_bg
         )
 
-        PocketCastsWidgetHelper.bindArtwork(
+        PodcastWidgetHelper.bindArtwork(
             context = context,
             views = views,
             imageViewId = R.id.widget_artwork,
@@ -134,49 +134,49 @@ class PodcastWidgetProvider : AppWidgetProvider() {
         val isFav = activeEp?.isLiked == true
         views.setImageViewResource(
             R.id.widget_btn_favorite,
-            if (isFav) R.drawable.ic_pc_heart_filled else R.drawable.ic_pc_heart_outline
+            if (isFav) R.drawable.ic_player_heart_filled else R.drawable.ic_player_heart_outline
         )
 
         val isSaved = activeEp?.isSavedForOffline == true || activeEp?.isDownloaded == true
         views.setImageViewResource(
             R.id.widget_btn_save,
-            if (isSaved) R.drawable.ic_pc_download_done else R.drawable.ic_pc_download_outline
+            if (isSaved) R.drawable.ic_player_download_done else R.drawable.ic_player_download_outline
         )
 
         views.setImageViewResource(
             R.id.widget_btn_play_pause,
-            PocketCastsWidgetHelper.resolvePlayPauseReplayIcon(isPlaying, isCompleted)
+            PodcastWidgetHelper.resolvePlayPauseReplayIcon(isPlaying, isCompleted)
         )
-        views.setImageViewResource(R.id.widget_btn_rewind, R.drawable.ic_pc_skip_back_10)
-        views.setImageViewResource(R.id.widget_btn_forward, R.drawable.ic_pc_skip_forward_30)
+        views.setImageViewResource(R.id.widget_btn_rewind, R.drawable.ic_player_skip_back_10)
+        views.setImageViewResource(R.id.widget_btn_forward, R.drawable.ic_player_skip_forward_30)
 
         views.setOnClickPendingIntent(
             R.id.widget_btn_play_pause,
-            PocketCastsWidgetHelper.broadcastPendingIntent(context, PodcastWidgetProvider::class.java, ACTION_WIDGET_PLAY_PAUSE, 10)
+            PodcastWidgetHelper.broadcastPendingIntent(context, PodcastWidgetProvider::class.java, ACTION_WIDGET_PLAY_PAUSE, 10)
         )
         views.setOnClickPendingIntent(
             R.id.widget_btn_forward,
-            PocketCastsWidgetHelper.broadcastPendingIntent(context, PodcastWidgetProvider::class.java, ACTION_WIDGET_FORWARD, 11)
+            PodcastWidgetHelper.broadcastPendingIntent(context, PodcastWidgetProvider::class.java, ACTION_WIDGET_FORWARD, 11)
         )
         views.setOnClickPendingIntent(
             R.id.widget_btn_rewind,
-            PocketCastsWidgetHelper.broadcastPendingIntent(context, PodcastWidgetProvider::class.java, ACTION_WIDGET_REWIND, 12)
+            PodcastWidgetHelper.broadcastPendingIntent(context, PodcastWidgetProvider::class.java, ACTION_WIDGET_REWIND, 12)
         )
         views.setOnClickPendingIntent(
             R.id.widget_btn_favorite,
-            PocketCastsWidgetHelper.broadcastPendingIntent(context, PodcastWidgetProvider::class.java, ACTION_WIDGET_FAVORITE, 14)
+            PodcastWidgetHelper.broadcastPendingIntent(context, PodcastWidgetProvider::class.java, ACTION_WIDGET_FAVORITE, 14)
         )
         views.setOnClickPendingIntent(
             R.id.widget_btn_save,
-            PocketCastsWidgetHelper.broadcastPendingIntent(context, PodcastWidgetProvider::class.java, ACTION_WIDGET_SAVE, 15)
+            PodcastWidgetHelper.broadcastPendingIntent(context, PodcastWidgetProvider::class.java, ACTION_WIDGET_SAVE, 15)
         )
         views.setOnClickPendingIntent(
             R.id.widget_chip_speed_box,
-            PocketCastsWidgetHelper.broadcastPendingIntent(context, PodcastWidgetProvider::class.java, ACTION_WIDGET_SPEED, 16)
+            PodcastWidgetHelper.broadcastPendingIntent(context, PodcastWidgetProvider::class.java, ACTION_WIDGET_SPEED, 16)
         )
         views.setOnClickPendingIntent(
             R.id.widget_container,
-            PocketCastsWidgetHelper.openAppPendingIntent(context, 13)
+            PodcastWidgetHelper.openAppPendingIntent(context, 13)
         )
 
         try {

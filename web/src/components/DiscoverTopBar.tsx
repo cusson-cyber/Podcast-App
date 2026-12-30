@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import {
   ArrowLeft,
   ClipboardPaste,
+  EyeOff,
   LayoutGrid,
   List,
   MoreVertical,
@@ -30,6 +31,8 @@ interface DiscoverTopBarProps {
   onRefresh: () => void;
   onOpenRssModal: () => void;
   onPasteRssClick: () => void;
+  mutedCount?: number;
+  onOpenMutedShows?: () => void;
 }
 
 export function DiscoverTopBar({
@@ -48,6 +51,8 @@ export function DiscoverTopBar({
   onRefresh,
   onOpenRssModal,
   onPasteRssClick,
+  mutedCount = 0,
+  onOpenMutedShows,
 }: DiscoverTopBarProps) {
   const inputRef = useRef<HTMLInputElement | null>(null);
   const menuWrapRef = useRef<HTMLDivElement | null>(null);
@@ -187,6 +192,23 @@ export function DiscoverTopBar({
                       />
                       <span>{refreshing ? 'A atualizar...' : 'Atualizar'}</span>
                     </button>
+                    {onOpenMutedShows && (
+                      <button
+                        type="button"
+                        role="menuitem"
+                        className="discover-overflow-item"
+                        onClick={() => {
+                          setMenuOpen(false);
+                          onOpenMutedShows();
+                        }}
+                        data-testid="discover_muted_shows_button"
+                      >
+                        <EyeOff size={18} color="var(--text-secondary)" />
+                        <span>
+                          {mutedCount > 0 ? `Canais ocultos (${mutedCount})` : 'Canais ocultos'}
+                        </span>
+                      </button>
+                    )}
                   </div>
                 )}
               </div>
